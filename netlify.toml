@@ -16,6 +16,13 @@
   node_bundler = "esbuild"
   directory = "netlify/functions"
 
+# Jüri Vision çağrıları — mümkün olan üst sınır (plan izin veriyorsa)
+[functions."evaluate"]
+  timeout = 26
+
+[functions."evaluate-group"]
+  timeout = 26
+
 [[redirects]]
   from = "/api/*"
   to = "/.netlify/functions/:splat"

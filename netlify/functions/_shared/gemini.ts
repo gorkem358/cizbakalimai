@@ -37,13 +37,13 @@ function getModel() {
     throw new JudgeUnavailableError('GEMINI_API_KEY missing')
   }
   const genAI = new GoogleGenerativeAI(apiKey)
-  // 2.0-flash retired; 3.8-flash current for AI Studio keys
-  const modelName = process.env.GEMINI_MODEL?.trim() || 'gemini-3.8-flash'
+  // İlk stabil model: lite (~hızlı). flash-latest / 2.0 / 3.8 bazen yavaş veya 404.
+  const modelName = process.env.GEMINI_MODEL?.trim() || 'gemini-flash-lite-latest'
   return genAI.getGenerativeModel({
     model: modelName,
     generationConfig: {
       temperature: 0.85,
-      maxOutputTokens: 900,
+      maxOutputTokens: 1200,
     },
   })
 }
@@ -58,7 +58,11 @@ async function generateJudgementText(
       model.generateContent({ contents: [{ role: 'user', parts }] }),
       timeoutMs,
     )
-    return result.response.text()
+    const text = result.response.text()?.trim()
+    if (!text) {
+      throw new JudgeUnavailableError('Empty model response')
+    }
+    return text
   } catch (err) {
     if (err instanceof JudgeUnavailableError) throw err
     const msg = err instanceof Error ? err.message : String(err)
