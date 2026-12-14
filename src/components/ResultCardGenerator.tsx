@@ -6,8 +6,6 @@ import {
   buildStoryCardPng,
   downloadBlob,
   nativeShareStory,
-  openWhatsAppShare,
-  openXShare,
 } from '../lib/storyCard'
 import { publishToGallery } from '../lib/api'
 
@@ -214,31 +212,31 @@ export function ResultCardGenerator({
       }
     })
 
-  const handleWhatsApp = () => {
-    openWhatsAppShare(shareText)
-    setStatusMsg('WhatsApp açıldı. İstersen kartı “Kartı İndir” ile ekle.')
-  }
-
-  const handleX = () => {
-    openXShare(shareText)
-    setStatusMsg('X (Twitter) paylaşım penceresi açıldı.')
-  }
-
-  const handleNativeShare = () =>
+  const shareCardToApp = (app: 'wa' | 'x' | 'native') =>
     withBusy(async () => {
       const blob = await ensureBlob()
       try {
         const shared = await nativeShareStory(blob, shareText)
-        if (!shared) {
-          setStatusMsg('Cihaz paylaşımı yok. İndirmek için “Kartı İndir”e bas.')
+        if (shared) {
+          setStatusMsg(
+            app === 'wa'
+              ? 'Paylaş menüsünden WhatsApp’ı seç — çizim kartı gidecek.'
+              : app === 'x'
+                ? 'Paylaş menüsünden X’i seç — çizim kartı gidecek.'
+                : null,
+          )
           return
         }
-        setStatusMsg(null)
+        setStatusMsg('Paylaş menüsü yok. Çizim kartı için “Kartı İndir”e bas.')
       } catch (err) {
         if (err instanceof ShareCancelledError) return
         throw err
       }
     })
+
+  const handleWhatsApp = () => void shareCardToApp('wa')
+  const handleX = () => void shareCardToApp('x')
+  const handleNativeShare = () => void shareCardToApp('native')
 
   const handlePublish = async () => {
     if (!result.evaluation_token) {

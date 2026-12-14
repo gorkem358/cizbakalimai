@@ -830,6 +830,18 @@
   font-size: 1.6rem;
 }
 
+.share-hint {
+  margin: 0.85rem 0 0.35rem;
+}
+
+.done-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 1.25rem;
+  max-width: 360px;
+}
+
 .final-board {
   margin-top: 1rem;
   padding: 1rem;
