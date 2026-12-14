@@ -12,12 +12,12 @@ import {
   type DrawDurationMs,
 } from '../lib/constants'
 import { exportCanvasToJpegBase64, isEffectivelyEmpty } from '../lib/canvasExport'
-import { emptyDrawingResult, evaluateDrawing, publishToGallery } from '../lib/api'
+import { emptyDrawingResult, publishToGallery } from '../lib/api'
+import { evaluateDrawingWithRetry } from '../lib/judgeRetry'
 import { getSupabase, isSupabaseConfigured } from '../lib/supabase'
 import {
   buildGroupRecapPng,
   buildInviteText,
-  buildStoryCardPng,
   downloadBlob,
   openWhatsAppShare,
   shareDrawingImage,
@@ -190,14 +190,22 @@ export function DuelRoom() {
   const [shareBusy, setShareBusy] = useState(false)
   const [shareMsg, setShareMsg] = useState<string | null>(null)
   const [galleryMsg, setGalleryMsg] = useState<string | null>(null)
+  const [judgeToast, setJudgeToast] = useState<string | null>(null)
   const [groupCardUrl, setGroupCardUrl] = useState<string | null>(null)
   const [groupCardBlob, setGroupCardBlob] = useState<Blob | null>(null)
-  const [myCardBlob, setMyCardBlob] = useState<Blob | null>(null)
   const groupCardBlobRef = useRef<Blob | null>(null)
-  const myCardBlobRef = useRef<Blob | null>(null)
 
   const shareUrl = useMemo(() => `${window.location.origin}/duel/${code}`, [code])
   const durationSec = durationMs / 1000
+
+  /** Herkes aynı sırayı görsün (rumuz + id ile sabit sıralama) */
+  const orderedSubmissions = useMemo(
+    () =>
+      [...submissions].sort(
+        (a, b) => a.nickname.localeCompare(b.nickname, 'tr') || a.playerId.localeCompare(b.playerId),
+      ),
+    [submissions],
+  )
 
   const channelRef = useRef<RealtimeChannel | null>(null)
   const statusRef = useRef(status)
@@ -281,9 +289,7 @@ export function DuelRoom() {
           setRevealIndex(0)
           setGroupCardUrl(null)
           setGroupCardBlob(null)
-          setMyCardBlob(null)
           groupCardBlobRef.current = null
-          myCardBlobRef.current = null
           setShareMsg(null)
           setGalleryMsg(null)
           setLocked(false)
@@ -400,7 +406,8 @@ export function DuelRoom() {
   }, [])
 
   const goReveal = (next: number) => {
-    const max = submissions.length - 1
+    if (!isHost) return
+    const max = orderedSubmissions.length - 1
     if (max < 0) return
     const clamped = Math.max(0, Math.min(next, max))
     broadcastReveal(clamped, false)
@@ -439,9 +446,7 @@ export function DuelRoom() {
     setRevealIndex(0)
     setGroupCardUrl(null)
     setGroupCardBlob(null)
-    setMyCardBlob(null)
     groupCardBlobRef.current = null
-    myCardBlobRef.current = null
     setShareMsg(null)
     setGalleryMsg(null)
     setLocked(false)
@@ -469,6 +474,7 @@ export function DuelRoom() {
       if (evaluatingRef.current) return
       evaluatingRef.current = true
       setLocked(true)
+      setJudgeToast(null)
 
       const nick = nickname
       const imageBase64 = exportCanvasToJpegBase64(canvas)
@@ -478,11 +484,15 @@ export function DuelRoom() {
       if (isEffectivelyEmpty(canvas)) {
         result = emptyDrawingResult(promptRef.current)
       } else {
-        const outcome = await evaluateDrawing({
-          imageBase64,
-          prompt: promptRef.current,
-          mode: 'duel',
-        })
+        const outcome = await evaluateDrawingWithRetry(
+          {
+            imageBase64,
+            prompt: promptRef.current,
+            mode: 'duel',
+          },
+          (msg) => setJudgeToast(msg),
+        )
+        setJudgeToast(null)
         if (outcome.ok) {
           result = outcome.data
         } else {
@@ -531,20 +541,6 @@ export function DuelRoom() {
     startRoom()
   }
 
-  // Host otomatik ilerletir; herkes aynı ekranı broadcast ile görür
-  useEffect(() => {
-    if (!isHost || status !== 'reveal') return
-    if (submissions.length === 0) return
-    const t = window.setTimeout(() => {
-      if (revealIndex >= submissions.length - 1) {
-        broadcastReveal(revealIndex, true)
-        return
-      }
-      broadcastReveal(revealIndex + 1, false)
-    }, 5500)
-    return () => window.clearTimeout(t)
-  }, [isHost, status, revealIndex, submissions.length, broadcastReveal])
-
   useEffect(() => {
     if (status !== 'done' || submissions.length === 0) return
     let revoked: string | null = null
@@ -565,20 +561,6 @@ export function DuelRoom() {
         setGroupCardBlob(blob)
         revoked = URL.createObjectURL(blob)
         setGroupCardUrl(revoked)
-
-        const mine = submissions.find((s) => s.playerId === playerId)
-        if (mine?.result) {
-          const mineBlob = await buildStoryCardPng({
-            prompt,
-            score: mine.result.score,
-            aiGuess: mine.result.ai_guess,
-            roast: mine.result.roast,
-            drawingDataUrl: mine.imageBase64,
-          })
-          if (cancelled) return
-          myCardBlobRef.current = mineBlob
-          setMyCardBlob(mineBlob)
-        }
       } catch {
         if (!cancelled) setShareMsg('Grup kartı oluşturulamadı.')
       }
@@ -587,9 +569,8 @@ export function DuelRoom() {
       cancelled = true
       if (revoked) URL.revokeObjectURL(revoked)
       groupCardBlobRef.current = null
-      myCardBlobRef.current = null
     }
-  }, [status, submissions, prompt, playerId])
+  }, [status, submissions, prompt])
 
   const shareImageCard = async (blob: Blob, target: ImageShareTarget | 'download') => {
     if (target === 'download') {
@@ -597,7 +578,6 @@ export function DuelRoom() {
       setShareMsg('Kart indirildi.')
       return
     }
-    // Blob hazır olmalı — uzun await user-gesture’ı bozmasın
     const outcome = await shareDrawingImage(blob, '', target)
     if (outcome === 'cancelled') {
       setShareMsg(null)
@@ -625,35 +605,6 @@ export function DuelRoom() {
       await shareImageCard(blob, target)
     } catch {
       setShareMsg('Paylaşım tamamlanamadı.')
-    } finally {
-      setShareBusy(false)
-    }
-  }
-
-  const shareMyDrawing = async (target: ImageShareTarget | 'download') => {
-    setShareBusy(true)
-    setShareMsg(null)
-    try {
-      let blob = myCardBlobRef.current ?? myCardBlob
-      if (!blob) {
-        const mine = submissions.find((s) => s.playerId === playerId)
-        if (!mine?.result) {
-          setShareMsg('Senin çizimin / jüri sonucu yok.')
-          return
-        }
-        blob = await buildStoryCardPng({
-          prompt,
-          score: mine.result.score,
-          aiGuess: mine.result.ai_guess,
-          roast: mine.result.roast,
-          drawingDataUrl: mine.imageBase64,
-        })
-        myCardBlobRef.current = blob
-        setMyCardBlob(blob)
-      }
-      await shareImageCard(blob, target)
-    } catch {
-      setShareMsg('Çizimin paylaşılamadı.')
     } finally {
       setShareBusy(false)
     }
@@ -710,19 +661,22 @@ export function DuelRoom() {
     )
   }
 
-  const currentReveal = submissions[revealIndex]
+  const currentReveal = orderedSubmissions[revealIndex]
+  const isDrawingFocus = status === 'drawing' || status === 'countdown'
 
   return (
-    <section className="duel-room">
-      <header className="duel-head">
-        <div>
-          <h2>Oda · {code}</h2>
-          <p className="muted">
-            Sen: <strong>{nickname}</strong>
-            {isHost ? ' (Oyun Sahibi)' : ''}
-          </p>
-        </div>
-      </header>
+    <section className={`duel-room ${isDrawingFocus ? 'duel-room--drawing' : ''}`}>
+      {!isDrawingFocus && (
+        <header className="duel-head">
+          <div>
+            <h2>Oda · {code}</h2>
+            <p className="muted">
+              Sen: <strong>{nickname}</strong>
+              {isHost ? ' (Oyun Sahibi)' : ''}
+            </p>
+          </div>
+        </header>
+      )}
 
       {status === 'lobby' && (
         <>
@@ -808,10 +762,11 @@ export function DuelRoom() {
             autoStartTimer
             durationMs={durationMs}
             promptText={prompt}
-            hint={`Sayaç otomatik başlar · ${durationSec} sn · geri al yok`}
+            hint={`Sayaç otomatik · ${durationSec} sn · geri al yok`}
             onTimeUp={(c) => void finishMine(c)}
           />
-          <p className="muted">
+          {judgeToast && <p className="judge-toast judge-toast--overlay">{judgeToast}</p>}
+          <p className="muted draw-submit-meta">
             Teslim: {submissions.length}/{players.length || '?'}
           </p>
         </>
@@ -820,25 +775,33 @@ export function DuelRoom() {
       {status === 'reveal' && currentReveal && (
         <div className="reveal-card">
           <div className="reveal-nav">
-            <button
-              type="button"
-              className="btn btn--ghost"
-              disabled={revealIndex <= 0}
-              onClick={() => goReveal(revealIndex - 1)}
-            >
-              ← Önceki
-            </button>
-            <p className="reveal-step">
-              {revealIndex + 1} / {submissions.length}
-            </p>
-            <button
-              type="button"
-              className="btn btn--ghost"
-              disabled={revealIndex >= submissions.length - 1}
-              onClick={() => goReveal(revealIndex + 1)}
-            >
-              Sonraki →
-            </button>
+            {isHost ? (
+              <>
+                <button
+                  type="button"
+                  className="btn btn--ghost"
+                  disabled={revealIndex <= 0}
+                  onClick={() => goReveal(revealIndex - 1)}
+                >
+                  ← Önceki
+                </button>
+                <p className="reveal-step">
+                  {revealIndex + 1} / {orderedSubmissions.length}
+                </p>
+                <button
+                  type="button"
+                  className="btn btn--ghost"
+                  disabled={revealIndex >= orderedSubmissions.length - 1}
+                  onClick={() => goReveal(revealIndex + 1)}
+                >
+                  Sonraki →
+                </button>
+              </>
+            ) : (
+              <p className="reveal-step">
+                {revealIndex + 1} / {orderedSubmissions.length} · Oyun Sahibi ilerletiyor
+              </p>
+            )}
           </div>
           <h3>{currentReveal.nickname}</h3>
           <div className="result-preview result-preview--lg">
@@ -857,7 +820,7 @@ export function DuelRoom() {
               <p className="roast-line">{currentReveal.result.roast}</p>
             </>
           )}
-          {revealIndex >= submissions.length - 1 && (
+          {isHost && revealIndex >= orderedSubmissions.length - 1 && (
             <button type="button" className="btn btn--primary" onClick={() => broadcastReveal(revealIndex, true)}>
               Özet & Paylaş
             </button>
@@ -888,16 +851,15 @@ export function DuelRoom() {
             </div>
           )}
 
-          <p className="muted share-hint">Grup kartını görsel olarak paylaş</p>
+          <p className="muted share-hint">Grup kartını paylaş (cihaz menüsünden IG / WA / X)</p>
           <div className="share-grid" role="group" aria-label="Grup kartı paylaşımı">
-            <button type="button" className="btn btn--ig" disabled={shareBusy} onClick={() => void shareGroupCard('ig')}>
-              Instagram
-            </button>
-            <button type="button" className="btn btn--wa" disabled={shareBusy} onClick={() => void shareGroupCard('wa')}>
-              WhatsApp
-            </button>
-            <button type="button" className="btn btn--x" disabled={shareBusy} onClick={() => void shareGroupCard('x')}>
-              X
+            <button
+              type="button"
+              className="btn btn--primary"
+              disabled={shareBusy}
+              onClick={() => void shareGroupCard('native')}
+            >
+              Paylaş
             </button>
             <button type="button" className="btn btn--sky" disabled={shareBusy} onClick={() => void shareGroupCard('download')}>
               Kartı İndir
@@ -905,35 +867,9 @@ export function DuelRoom() {
           </div>
 
           {submissions.some((s) => s.playerId === playerId && s.result) && (
-            <>
-              <p className="muted share-hint">Kendi çizimini paylaş</p>
-              <div className="share-grid" role="group" aria-label="Kendi çizimimi paylaş">
-                <button type="button" className="btn btn--wa" disabled={shareBusy} onClick={() => void shareMyDrawing('wa')}>
-                  WhatsApp
-                </button>
-                <button type="button" className="btn btn--x" disabled={shareBusy} onClick={() => void shareMyDrawing('x')}>
-                  X
-                </button>
-                <button type="button" className="btn btn--ig" disabled={shareBusy} onClick={() => void shareMyDrawing('ig')}>
-                  Instagram
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--sky"
-                  disabled={shareBusy}
-                  onClick={() => void shareMyDrawing('download')}
-                >
-                  İndir
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--ghost share-grid__full"
-                  onClick={() => void publishMineToGallery()}
-                >
-                  Bu rezaleti galeriye gönder
-                </button>
-              </div>
-            </>
+            <button type="button" className="btn btn--ghost share-grid__full gallery-self-btn" onClick={() => void publishMineToGallery()}>
+              Kendi çizimimi galeriye gönder
+            </button>
           )}
 
           {shareMsg && <p className="status-msg">{shareMsg}</p>}

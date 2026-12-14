@@ -164,12 +164,25 @@ export function buildInviteText(code: string, url: string): string {
   return `ÇizBakalım AI grup odası!\nKod: ${code}\nKatıl: ${url}`
 }
 
+/** Yeni sekme spam’i olmadan WhatsApp’ı aç (mobilde uygulamaya düşer). */
 export function openWhatsAppShare(text: string): void {
-  window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer')
+  const url = `https://wa.me/?text=${encodeURIComponent(text)}`
+  const a = document.createElement('a')
+  a.href = url
+  a.rel = 'noopener noreferrer'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
 }
 
 export function openXShare(text: string): void {
-  window.open(`https://x.com/intent/post?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer')
+  const url = `https://x.com/intent/post?text=${encodeURIComponent(text)}`
+  const a = document.createElement('a')
+  a.href = url
+  a.rel = 'noopener noreferrer'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
 }
 
 export interface GroupRecapEntry {

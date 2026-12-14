@@ -56,6 +56,17 @@ body {
   font-weight: 600;
   line-height: 1.45;
   letter-spacing: 0.01em;
+  /* Mobilde basılı tutunca mavi seçim / callout çizimi bozmasın */
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+input,
+textarea,
+[contenteditable='true'] {
+  -webkit-user-select: text;
+  user-select: text;
 }
 
 button,

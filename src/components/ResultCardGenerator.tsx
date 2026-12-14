@@ -209,9 +209,7 @@ export function ResultCardGenerator({
     })
   }
 
-  const handleInstagram = () => shareTo('ig')
-  const handleWhatsApp = () => shareTo('wa')
-  const handleX = () => shareTo('x')
+  const handleShare = () => shareTo('native')
 
   const handlePublish = async () => {
     if (!result.evaluation_token) {
@@ -291,15 +289,10 @@ export function ResultCardGenerator({
                 </div>
               )}
 
+              <p className="muted share-hint">Cihaz menüsünden Instagram / WhatsApp / X seç</p>
               <div className="share-grid" role="group" aria-label="Sosyal paylaşım">
-                <button type="button" className="btn btn--ig" disabled={shareBusy} onClick={() => void handleInstagram()}>
-                  Instagram
-                </button>
-                <button type="button" className="btn btn--wa" disabled={shareBusy} onClick={handleWhatsApp}>
-                  WhatsApp
-                </button>
-                <button type="button" className="btn btn--x" disabled={shareBusy} onClick={handleX}>
-                  X
+                <button type="button" className="btn btn--primary" disabled={shareBusy} onClick={handleShare}>
+                  Paylaş
                 </button>
                 <button type="button" className="btn btn--sky" disabled={shareBusy} onClick={() => void handleDownload()}>
                   Kartı İndir

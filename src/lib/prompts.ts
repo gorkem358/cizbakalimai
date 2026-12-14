@@ -2,11 +2,19 @@ import promptsData from '../data/prompts.json'
 
 export type Difficulty = keyof typeof promptsData
 
+const BAD_PROMPT_PREFIX =
+  /^(Seramik|Cam|Metal|Ahşap|Parlak|Mat|Yeni|Eski|Büyük|Küçük|Uzun|Kısa|Kırmızı|Yeşil|Pembe|Gri|Mavi|Turuncu|Beyaz|Sarı|Mor|Siyah)\b/i
+
+function isDrawablePrompt(text: string): boolean {
+  return !BAD_PROMPT_PREFIX.test(text.trim())
+}
+
 export function pickRandomPrompt(difficulty?: Difficulty): { text: string; difficulty: Difficulty } {
   const keys = Object.keys(promptsData) as Difficulty[]
   const selected = difficulty ?? keys[Math.floor(Math.random() * keys.length)]!
-  const pool = promptsData[selected]
-  const text = pool[Math.floor(Math.random() * pool.length)]!
+  const pool = promptsData[selected].filter(isDrawablePrompt)
+  const list = pool.length > 0 ? pool : promptsData[selected]
+  const text = list[Math.floor(Math.random() * list.length)]!
   return { text, difficulty: selected }
 }
 

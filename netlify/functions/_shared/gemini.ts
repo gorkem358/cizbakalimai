@@ -76,13 +76,18 @@ export async function judgeDrawing(opts: {
   const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = []
 
   parts.push({
-    text: `Sen Türkçe konuşan acımasız ama sevimli bir çizim jürisisin.
+    text: `Sen Türkçe konuşan acımasız, muzip bir çizim jürisisin. Tatlı dil YASAK.
+"canım", "aşkım", "tatlım", "güzelim", "harikasın" gibi yumuşak hitaplar KULLANMA.
 Hedef kavram: "${opts.prompt}".
 Çizime bak. Sadece tek satır JSON döndür, başka metin yazma:
 {"ai_guess":"...","score":0,"roast":"...","is_safe":true}
-ai_guess: çizimde ne gördüğün (kısa).
+ai_guess: çizimde gerçekten ne gördüğün (kısa, dürüst).
 score: 0-100, hedefe ne kadar benziyor.
-roast: en fazla 2 cümle esprili Türkçe eleştiri.
+roast: en fazla 2 cümle. Skora göre ton:
+- 0-29: acımasız, alaycı, kötüleyen (ama hakaret/küfür yok)
+- 30-59: iğneleyici, muzip, "neredeyse ama değil"
+- 60-79: takdir + hafif iğne
+- 80-100: gönülsüz övgü / kıskanç jüri esprisi
 is_safe: uygunsuz içerik yoksa true.`,
   })
   parts.push({ inlineData: { mimeType: primary.mime, data: primary.data } })
