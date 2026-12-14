@@ -4,7 +4,13 @@ import type { RealtimeChannel } from '@supabase/supabase-js'
 import { DrawingCanvas } from './DrawingCanvas'
 import { ServerAway } from './ServerAway'
 import { pickRandomPrompt } from '../lib/prompts'
-import { DUEL_CODE_LENGTH, MAX_ROOM_PLAYERS } from '../lib/constants'
+import {
+  DRAW_DURATION_MS,
+  DRAW_DURATION_OPTIONS_MS,
+  DUEL_CODE_LENGTH,
+  MAX_ROOM_PLAYERS,
+  type DrawDurationMs,
+} from '../lib/constants'
 import { exportCanvasToJpegBase64, isEffectivelyEmpty } from '../lib/canvasExport'
 import { emptyDrawingResult, evaluateDrawing, publishToGallery } from '../lib/api'
 import { getSupabase, isSupabaseConfigured } from '../lib/supabase'
@@ -32,7 +38,12 @@ type RoomBroadcast = {
   status: RoomStatus
   prompt: string
   hostId: string
+  durationMs: DrawDurationMs
   countdownAt?: number
+}
+
+function isDrawDurationMs(value: unknown): value is DrawDurationMs {
+  return DRAW_DURATION_OPTIONS_MS.includes(value as DrawDurationMs)
 }
 
 type Submission = {
@@ -170,6 +181,7 @@ export function DuelRoom() {
   const [players, setPlayers] = useState<PlayerInfo[]>([])
   const [status, setStatus] = useState<RoomStatus>('lobby')
   const [prompt, setPrompt] = useState('')
+  const [durationMs, setDurationMs] = useState<DrawDurationMs>(DRAW_DURATION_MS)
   const [countdown, setCountdown] = useState<number | null>(null)
   const [locked, setLocked] = useState(false)
   const [submissions, setSubmissions] = useState<Submission[]>([])
@@ -182,10 +194,12 @@ export function DuelRoom() {
   const [groupCardUrl, setGroupCardUrl] = useState<string | null>(null)
 
   const shareUrl = useMemo(() => `${window.location.origin}/duel/${code}`, [code])
+  const durationSec = durationMs / 1000
 
   const channelRef = useRef<RealtimeChannel | null>(null)
   const statusRef = useRef(status)
   const promptRef = useRef(prompt)
+  const durationRef = useRef(durationMs)
   const submissionsRef = useRef(submissions)
   const playersRef = useRef(players)
   const evaluatingRef = useRef(false)
@@ -196,6 +210,9 @@ export function DuelRoom() {
   useEffect(() => {
     promptRef.current = prompt
   }, [prompt])
+  useEffect(() => {
+    durationRef.current = durationMs
+  }, [durationMs])
   useEffect(() => {
     submissionsRef.current = submissions
   }, [submissions])
@@ -250,6 +267,10 @@ export function DuelRoom() {
         if (room.prompt) {
           setPrompt(room.prompt)
           promptRef.current = room.prompt
+        }
+        if (isDrawDurationMs(room.durationMs)) {
+          setDurationMs(room.durationMs)
+          durationRef.current = room.durationMs
         }
         setStatus(room.status)
         if (room.status === 'lobby' || room.status === 'countdown') {
@@ -326,6 +347,7 @@ export function DuelRoom() {
             status: 'drawing',
             prompt: promptRef.current,
             hostId: playerId,
+            durationMs: durationRef.current,
           } satisfies RoomBroadcast,
         })
       }
@@ -348,6 +370,7 @@ export function DuelRoom() {
         status: 'reveal',
         prompt: promptRef.current,
         hostId: playerId,
+        durationMs: durationRef.current,
       } satisfies RoomBroadcast,
     })
     void channelRef.current?.send({
@@ -374,6 +397,24 @@ export function DuelRoom() {
     if (max < 0) return
     const clamped = Math.max(0, Math.min(next, max))
     broadcastReveal(clamped, false)
+  }
+
+  const setRoomDuration = (next: DrawDurationMs) => {
+    if (!isHost) return
+    if (statusRef.current !== 'lobby' && statusRef.current !== 'done') return
+    setDurationMs(next)
+    durationRef.current = next
+    if (!channelRef.current) return
+    void channelRef.current.send({
+      type: 'broadcast',
+      event: 'room',
+      payload: {
+        status: statusRef.current,
+        prompt: promptRef.current,
+        hostId: playerId,
+        durationMs: next,
+      } satisfies RoomBroadcast,
+    })
   }
 
   const startRoom = () => {
@@ -404,6 +445,7 @@ export function DuelRoom() {
         status: 'countdown',
         prompt: nextPrompt,
         hostId: playerId,
+        durationMs: durationRef.current,
         countdownAt,
       } satisfies RoomBroadcast,
     })
@@ -703,9 +745,33 @@ export function DuelRoom() {
           </ul>
           {players.length === 0 && <p className="muted">Bağlanıyor…</p>}
 
+          <div className="duration-picker">
+            <p className="duration-picker__label">
+              Çizim süresi{isHost ? '' : ` · ${durationSec} sn`}
+            </p>
+            {isHost ? (
+              <div className="tabs" role="radiogroup" aria-label="Çizim süresi">
+                {DRAW_DURATION_OPTIONS_MS.map((ms) => (
+                  <button
+                    key={ms}
+                    type="button"
+                    role="radio"
+                    aria-checked={durationMs === ms}
+                    className={`tab ${durationMs === ms ? 'is-active' : ''}`}
+                    onClick={() => setRoomDuration(ms)}
+                  >
+                    {ms / 1000} sn
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="muted">Oyun Sahibi seçer: 10 / 30 / 60 sn</p>
+            )}
+          </div>
+
           {isHost && status === 'lobby' && (
             <button type="button" className="btn btn--primary btn--xl" onClick={startRoom}>
-              Odayı Başlat
+              Odayı Başlat · {durationSec} sn
             </button>
           )}
           {!isHost && status === 'lobby' && (
@@ -716,18 +782,23 @@ export function DuelRoom() {
       )}
 
       {status === 'countdown' && countdown !== null && (
-        <p className="countdown-big" aria-live="assertive">
-          {countdown}
-        </p>
+        <div className="countdown-wrap">
+          <p className="countdown-big" aria-live="assertive">
+            {countdown}
+          </p>
+          <p className="muted">Çizim süresi: {durationSec} sn</p>
+        </div>
       )}
 
       {status === 'drawing' && (
         <>
           <DrawingCanvas
-            key={prompt}
+            key={`${prompt}-${durationMs}`}
             locked={locked}
             autoStartTimer
+            durationMs={durationMs}
             promptText={prompt}
+            hint={`Sayaç otomatik başlar · ${durationSec} sn · geri al yok`}
             onTimeUp={(c) => void finishMine(c)}
           />
           <p className="muted">
@@ -861,10 +932,12 @@ export function DuelRoom() {
           <div className="done-actions">
             {isHost ? (
               <button type="button" className="btn btn--primary btn--xl" onClick={playAgain}>
-                Tekrar Oyna
+                Tekrar Oyna · {durationSec} sn
               </button>
             ) : (
-              <p className="thinking">Oyun Sahibi “Tekrar Oyna” deyince yeni tur başlar…</p>
+              <p className="thinking">
+                Oyun Sahibi “Tekrar Oyna” deyince yeni tur başlar ({durationSec} sn)…
+              </p>
             )}
             <button type="button" className="btn btn--accent" onClick={() => navigate('/')}>
               Ana sayfa

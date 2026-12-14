@@ -830,6 +830,24 @@
   font-size: 1.6rem;
 }
 
+.duration-picker {
+  margin: 1rem 0 1.1rem;
+}
+
+.duration-picker__label {
+  margin: 0 0 0.45rem;
+  font-family: var(--font-display);
+  font-weight: 700;
+}
+
+.duration-picker .tabs {
+  margin: 0;
+}
+
+.countdown-wrap {
+  text-align: center;
+}
+
 .share-hint {
   margin: 0.85rem 0 0.35rem;
 }

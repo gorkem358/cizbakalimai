@@ -1,4 +1,7 @@
 export const DRAW_DURATION_MS = 10_000
+/** Grup odası çizim süreleri (ms) */
+export const DRAW_DURATION_OPTIONS_MS = [10_000, 30_000, 60_000] as const
+export type DrawDurationMs = (typeof DRAW_DURATION_OPTIONS_MS)[number]
 export const EXPORT_SIZE = 512
 export const STORY_WIDTH = 1080
 export const STORY_HEIGHT = 1920
