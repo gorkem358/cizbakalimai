@@ -191,36 +191,27 @@ export function ResultCardGenerator({
       setStatusMsg('Story kartı indirildi. Instagram Story’ye ekleyebilirsin.')
     })
 
-  const shareTo = (target: ImageShareTarget) =>
-    withBusy(async () => {
-      const blob = await ensureBlob()
+  const shareTo = (target: ImageShareTarget) => {
+    // Önce cache’lenen blob — await user-gesture’ı bozmasın
+    const ready = storyBlob
+    void withBusy(async () => {
+      const blob = ready ?? (await ensureBlob())
       const outcome = await shareDrawingImage(blob, shareCaption, target)
       if (outcome === 'cancelled') {
         setStatusMsg(null)
         return
       }
       if (outcome === 'shared') {
-        setStatusMsg(
-          target === 'wa'
-            ? 'WhatsApp’ta görseli seçip gönder.'
-            : target === 'x'
-              ? 'X’te görseli seçip gönder.'
-              : target === 'ig'
-                ? 'Instagram’da görseli seçip Story’ye ekle.'
-                : null,
-        )
+        setStatusMsg('Paylaş menüsünden uygulamayı seç — yalnızca görsel gider.')
         return
       }
-      setStatusMsg(
-        target === 'wa' || target === 'x'
-          ? 'Kart indirildi; sohbete / gönderiye ekleyebilirsin.'
-          : 'Kart indirildi. Story → Galeri’den seç.',
-      )
+      setStatusMsg('Bu cihazda görsel paylaşım yok. Kart indirildi; WhatsApp’ta + ile ekle.')
     })
+  }
 
-  const handleInstagram = () => void shareTo('ig')
-  const handleWhatsApp = () => void shareTo('wa')
-  const handleX = () => void shareTo('x')
+  const handleInstagram = () => shareTo('ig')
+  const handleWhatsApp = () => shareTo('wa')
+  const handleX = () => shareTo('x')
 
   const handlePublish = async () => {
     if (!result.evaluation_token) {

@@ -264,40 +264,53 @@ function isAbortError(err: unknown): boolean {
   )
 }
 
+/** WhatsApp/iOS text+url ile dosyayı düşürüyor; paylaşımda yalnız JPEG dosya kullan. */
+async function toJpegShareFile(blob: Blob): Promise<File> {
+  if (blob.type === 'image/jpeg' || blob.type === 'image/jpg') {
+    return new File([blob], 'cizbakalim.jpg', { type: 'image/jpeg' })
+  }
+
+  const bitmap = await createImageBitmap(blob)
+  const canvas = document.createElement('canvas')
+  canvas.width = bitmap.width
+  canvas.height = bitmap.height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) {
+    bitmap.close()
+    return new File([blob], 'cizbakalim.png', { type: blob.type || 'image/png' })
+  }
+  ctx.fillStyle = '#FFFFFF'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ctx.drawImage(bitmap, 0, 0)
+  bitmap.close()
+
+  const jpeg = await new Promise<Blob>((resolve, reject) => {
+    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error('jpeg failed'))), 'image/jpeg', 0.92)
+  })
+  return new File([jpeg], 'cizbakalim.jpg', { type: 'image/jpeg' })
+}
+
 /**
- * Görseli Web Share ile paylaşır (url/title YOK — uygulama/link paylaşımı tetiklenmesin).
- * true = paylaşıldı, false = destek yok. İptalde ShareCancelledError.
+ * Sadece görsel dosyası paylaşır — text/title/url YOK.
+ * (iOS WhatsApp text+file’da görseli atıp link/metin gönderebiliyor.)
  */
-export async function nativeShareStory(blob: Blob, caption = ''): Promise<boolean> {
+export async function nativeShareStory(blob: Blob, _caption = ''): Promise<boolean> {
   if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') {
     return false
   }
 
-  const file = new File([blob], 'cizbakalim-story.png', { type: 'image/png' })
-  const withFiles = { files: [file], text: caption || undefined }
-  const filesOnly = { files: [file] }
-
-  const payloads: ShareData[] = []
-  if (navigator.canShare?.(withFiles)) payloads.push(withFiles)
-  else if (navigator.canShare?.(filesOnly)) payloads.push(filesOnly)
-  else return false
+  const file = await toJpegShareFile(blob)
+  const data: ShareData = { files: [file] }
+  if (!navigator.canShare?.(data)) {
+    return false
+  }
 
   try {
-    await navigator.share(payloads[0]!)
+    await navigator.share(data)
     return true
   } catch (err) {
     if (isAbortError(err)) {
       throw new ShareCancelledError()
-    }
-    // Bazı tarayıcılarda text+files patlar; yalnız dosya dene
-    if (payloads[0] !== filesOnly && navigator.canShare?.(filesOnly)) {
-      try {
-        await navigator.share(filesOnly)
-        return true
-      } catch (err2) {
-        if (isAbortError(err2)) throw new ShareCancelledError()
-        throw err2
-      }
     }
     throw err
   }
@@ -306,27 +319,21 @@ export async function nativeShareStory(blob: Blob, caption = ''): Promise<boolea
 export type ImageShareTarget = 'wa' | 'x' | 'ig' | 'native'
 
 /**
- * WhatsApp / X / IG: önce görsel Web Share.
- * Destek yoksa kartı indirir + (WA/X için) metin intent açar.
+ * WhatsApp / X / IG: yalnızca görsel Web Share.
+ * Destek yoksa kartı indirir — wa.me / x intent ile link açılmaz.
  */
 export async function shareDrawingImage(
   blob: Blob,
-  caption: string,
-  target: ImageShareTarget,
+  _caption: string,
+  _target: ImageShareTarget,
 ): Promise<'shared' | 'downloaded-fallback' | 'cancelled'> {
   try {
-    const shared = await nativeShareStory(blob, caption)
+    const shared = await nativeShareStory(blob)
     if (shared) return 'shared'
   } catch (err) {
     if (err instanceof ShareCancelledError) return 'cancelled'
-    // devam → fallback
   }
 
-  downloadBlob(blob, 'cizbakalim-story.png')
-  if (target === 'wa') {
-    openWhatsAppShare(`${caption}\n(Görsel indirildi — sohbete ekle)`)
-  } else if (target === 'x') {
-    openXShare(caption)
-  }
+  downloadBlob(blob, 'cizbakalim.jpg')
   return 'downloaded-fallback'
 }

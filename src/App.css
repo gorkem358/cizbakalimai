@@ -830,6 +830,20 @@
   font-size: 1.6rem;
 }
 
+.role-badge {
+  font-style: normal;
+  font-size: 0.78rem;
+  font-weight: 700;
+  padding: 0.15rem 0.5rem;
+  border-radius: 999px;
+  border: 2px solid var(--stroke);
+  background: var(--yellow);
+}
+
+.role-badge--you {
+  background: var(--sky);
+}
+
 .duration-picker {
   margin: 1rem 0 1.1rem;
 }

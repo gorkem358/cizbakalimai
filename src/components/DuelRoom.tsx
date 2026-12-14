@@ -17,7 +17,6 @@ import { getSupabase, isSupabaseConfigured } from '../lib/supabase'
 import {
   buildGroupRecapPng,
   buildInviteText,
-  buildShareCaption,
   buildStoryCardPng,
   downloadBlob,
   openWhatsAppShare,
@@ -192,6 +191,10 @@ export function DuelRoom() {
   const [shareMsg, setShareMsg] = useState<string | null>(null)
   const [galleryMsg, setGalleryMsg] = useState<string | null>(null)
   const [groupCardUrl, setGroupCardUrl] = useState<string | null>(null)
+  const [groupCardBlob, setGroupCardBlob] = useState<Blob | null>(null)
+  const [myCardBlob, setMyCardBlob] = useState<Blob | null>(null)
+  const groupCardBlobRef = useRef<Blob | null>(null)
+  const myCardBlobRef = useRef<Blob | null>(null)
 
   const shareUrl = useMemo(() => `${window.location.origin}/duel/${code}`, [code])
   const durationSec = durationMs / 1000
@@ -277,6 +280,10 @@ export function DuelRoom() {
           setSubmissions([])
           setRevealIndex(0)
           setGroupCardUrl(null)
+          setGroupCardBlob(null)
+          setMyCardBlob(null)
+          groupCardBlobRef.current = null
+          myCardBlobRef.current = null
           setShareMsg(null)
           setGalleryMsg(null)
           setLocked(false)
@@ -431,6 +438,10 @@ export function DuelRoom() {
     setSubmissions([])
     setRevealIndex(0)
     setGroupCardUrl(null)
+    setGroupCardBlob(null)
+    setMyCardBlob(null)
+    groupCardBlobRef.current = null
+    myCardBlobRef.current = null
     setShareMsg(null)
     setGalleryMsg(null)
     setLocked(false)
@@ -550,8 +561,24 @@ export function DuelRoom() {
           })),
         )
         if (cancelled) return
+        groupCardBlobRef.current = blob
+        setGroupCardBlob(blob)
         revoked = URL.createObjectURL(blob)
         setGroupCardUrl(revoked)
+
+        const mine = submissions.find((s) => s.playerId === playerId)
+        if (mine?.result) {
+          const mineBlob = await buildStoryCardPng({
+            prompt,
+            score: mine.result.score,
+            aiGuess: mine.result.ai_guess,
+            roast: mine.result.roast,
+            drawingDataUrl: mine.imageBase64,
+          })
+          if (cancelled) return
+          myCardBlobRef.current = mineBlob
+          setMyCardBlob(mineBlob)
+        }
       } catch {
         if (!cancelled) setShareMsg('Grup kartı oluşturulamadı.')
       }
@@ -559,60 +586,43 @@ export function DuelRoom() {
     return () => {
       cancelled = true
       if (revoked) URL.revokeObjectURL(revoked)
+      groupCardBlobRef.current = null
+      myCardBlobRef.current = null
     }
-  }, [status, submissions, prompt])
+  }, [status, submissions, prompt, playerId])
 
-  const ensureGroupCardBlob = async (): Promise<Blob> => {
-    if (groupCardUrl) {
-      return (await fetch(groupCardUrl)).blob()
-    }
-    return buildGroupRecapPng(
-      prompt,
-      submissions.map((s) => ({
-        nickname: s.nickname,
-        score: s.result?.score ?? 0,
-        imageDataUrl: s.imageBase64,
-      })),
-    )
-  }
-
-  const shareImageCard = async (blob: Blob, caption: string, target: ImageShareTarget | 'download') => {
+  const shareImageCard = async (blob: Blob, target: ImageShareTarget | 'download') => {
     if (target === 'download') {
-      downloadBlob(blob, 'cizbakalim-story.png')
+      downloadBlob(blob, 'cizbakalim.jpg')
       setShareMsg('Kart indirildi.')
       return
     }
-    const outcome = await shareDrawingImage(blob, caption, target)
+    // Blob hazır olmalı — uzun await user-gesture’ı bozmasın
+    const outcome = await shareDrawingImage(blob, '', target)
     if (outcome === 'cancelled') {
       setShareMsg(null)
       return
     }
     if (outcome === 'shared') {
-      setShareMsg(
-        target === 'wa'
-          ? 'WhatsApp’ta görseli seçip gönder.'
-          : target === 'x'
-            ? 'X’te görseli seçip gönder.'
-            : target === 'ig'
-              ? 'Instagram’da görseli seçip Story’ye ekle.'
-              : null,
-      )
+      setShareMsg('Paylaş menüsünden uygulamayı seç — yalnızca görsel gider.')
       return
     }
-    setShareMsg('Kart indirildi; sohbete / gönderiye ekleyebilirsin.')
+    setShareMsg('Bu cihazda görsel paylaşım yok. Kart indirildi; WhatsApp’ta + ile ekle.')
   }
 
   const shareGroupCard = async (target: ImageShareTarget | 'download') => {
     setShareBusy(true)
     setShareMsg(null)
     try {
-      const blob = await ensureGroupCardBlob()
-      const caption = buildShareCaption({
-        prompt,
-        score: Math.max(...submissions.map((s) => s.result?.score ?? 0), 0),
-        aiGuess: `Grup turu · ${submissions.length} kişi`,
-      })
-      await shareImageCard(blob, caption, target)
+      const blob =
+        groupCardBlobRef.current ??
+        groupCardBlob ??
+        (groupCardUrl ? await (await fetch(groupCardUrl)).blob() : null)
+      if (!blob) {
+        setShareMsg('Kart henüz hazır değil, bir saniye sonra tekrar dene.')
+        return
+      }
+      await shareImageCard(blob, target)
     } catch {
       setShareMsg('Paylaşım tamamlanamadı.')
     } finally {
@@ -621,27 +631,27 @@ export function DuelRoom() {
   }
 
   const shareMyDrawing = async (target: ImageShareTarget | 'download') => {
-    const mine = submissions.find((s) => s.playerId === playerId)
-    if (!mine?.result) {
-      setShareMsg('Senin çizimin / jüri sonucu yok.')
-      return
-    }
     setShareBusy(true)
     setShareMsg(null)
     try {
-      const blob = await buildStoryCardPng({
-        prompt,
-        score: mine.result.score,
-        aiGuess: mine.result.ai_guess,
-        roast: mine.result.roast,
-        drawingDataUrl: mine.imageBase64,
-      })
-      const caption = buildShareCaption({
-        prompt,
-        score: mine.result.score,
-        aiGuess: mine.result.ai_guess,
-      })
-      await shareImageCard(blob, caption, target)
+      let blob = myCardBlobRef.current ?? myCardBlob
+      if (!blob) {
+        const mine = submissions.find((s) => s.playerId === playerId)
+        if (!mine?.result) {
+          setShareMsg('Senin çizimin / jüri sonucu yok.')
+          return
+        }
+        blob = await buildStoryCardPng({
+          prompt,
+          score: mine.result.score,
+          aiGuess: mine.result.ai_guess,
+          roast: mine.result.roast,
+          drawingDataUrl: mine.imageBase64,
+        })
+        myCardBlobRef.current = blob
+        setMyCardBlob(blob)
+      }
+      await shareImageCard(blob, target)
     } catch {
       setShareMsg('Çizimin paylaşılamadı.')
     } finally {
@@ -724,7 +734,7 @@ export function DuelRoom() {
               Linki kopyala
             </button>
             <button type="button" className="btn btn--wa" onClick={handleInviteWhatsApp}>
-              WhatsApp
+              Daveti WhatsApp’ta gönder
             </button>
           </div>
           {copyMsg && <p className="muted">{copyMsg}</p>}
@@ -738,8 +748,8 @@ export function DuelRoom() {
             {players.map((p) => (
               <li key={p.playerId}>
                 <span>{p.nickname}</span>
-                {p.isHost && <em>Oyun Sahibi</em>}
-                {p.playerId === playerId && <em>sen</em>}
+                {p.isHost && <em className="role-badge">Oyun Sahibi</em>}
+                {p.playerId === playerId && <em className="role-badge role-badge--you">sen</em>}
               </li>
             ))}
           </ul>
