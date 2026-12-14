@@ -1,13 +1,19 @@
 import type { ReactNode } from 'react'
-import { BrowserRouter, Navigate, Route, Routes, Link } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes, Link, useParams } from 'react-router-dom'
 import { SoloGame } from './components/SoloGame'
 import { GalleryGrid } from './components/GalleryGrid'
 import { DuelLobby, DuelRoom } from './components/DuelRoom'
+import { Seo } from './components/Seo'
 import './App.css'
 
 function HomePage() {
   return (
     <main className="page page--home">
+      <Seo
+        title="ÇizBakalım AI"
+        description="10 saniyede çiz, acımasız jüri puanlasın. Solo çiz, grup meydan okuması yap, felaketleri ve ressamları galeride izle."
+        path="/"
+      />
       <header className="hero hero--landing">
         <div className="hero-doodles" aria-hidden="true">
           <span className="doodle doodle--star">✦</span>
@@ -48,6 +54,60 @@ function SubPage({ children }: { children: ReactNode }) {
   )
 }
 
+function PlayPage() {
+  return (
+    <SubPage>
+      <Seo
+        title="Hemen Çiz"
+        description="10 saniyelik solo tur: konu gelince çiz, jüri tahmin etsin ve puanlasın. Geri al yok."
+        path="/play"
+      />
+      <SoloGame />
+    </SubPage>
+  )
+}
+
+function DuelLobbyPage() {
+  return (
+    <SubPage>
+      <Seo
+        title="Grup Meydan Okuması"
+        description="Arkadaşlarınla aynı konuda 10 saniyede çiz. Lobide buluş, birlikte mahvol."
+        path="/duel"
+      />
+      <DuelLobby />
+    </SubPage>
+  )
+}
+
+function DuelRoomPage() {
+  const { code = '' } = useParams()
+  return (
+    <SubPage>
+      <Seo
+        title={code ? `Oda ${code}` : 'Grup odası'}
+        description="Grup çizim odası: herkes aynı konuda çiziyor, jüri sırayla açıklıyor."
+        path={code ? `/duel/${code}` : '/duel'}
+        noIndex
+      />
+      <DuelRoom />
+    </SubPage>
+  )
+}
+
+function GalleryPage() {
+  return (
+    <SubPage>
+      <Seo
+        title="Felaketler & Ressamlar"
+        description="Galeri: düşük puanlı felaketler, yüksek puanlı ressamlar ve en çok gülünen çizimler."
+        path="/gallery"
+      />
+      <GalleryGrid />
+    </SubPage>
+  )
+}
+
 export default function App() {
   return (
     <BrowserRouter>
@@ -59,38 +119,10 @@ export default function App() {
         </nav>
         <Routes>
           <Route path="/" element={<HomePage />} />
-          <Route
-            path="/play"
-            element={
-              <SubPage>
-                <SoloGame />
-              </SubPage>
-            }
-          />
-          <Route
-            path="/duel"
-            element={
-              <SubPage>
-                <DuelLobby />
-              </SubPage>
-            }
-          />
-          <Route
-            path="/duel/:code"
-            element={
-              <SubPage>
-                <DuelRoom />
-              </SubPage>
-            }
-          />
-          <Route
-            path="/gallery"
-            element={
-              <SubPage>
-                <GalleryGrid />
-              </SubPage>
-            }
-          />
+          <Route path="/play" element={<PlayPage />} />
+          <Route path="/duel" element={<DuelLobbyPage />} />
+          <Route path="/duel/:code" element={<DuelRoomPage />} />
+          <Route path="/gallery" element={<GalleryPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </div>

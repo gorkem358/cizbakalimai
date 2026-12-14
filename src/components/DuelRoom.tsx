@@ -9,6 +9,7 @@ import { exportCanvasToJpegBase64, isEffectivelyEmpty } from '../lib/canvasExpor
 import { emptyDrawingResult, evaluateDrawing } from '../lib/api'
 import { getSupabase, isSupabaseConfigured } from '../lib/supabase'
 import {
+  ShareCancelledError,
   buildGroupRecapPng,
   buildShareText,
   downloadBlob,
@@ -533,17 +534,25 @@ export function DuelRoom() {
         setShareMsg('Grup kartı indirildi.')
       } else if (kind === 'wa') {
         openWhatsAppShare(text)
-        setShareMsg('WhatsApp açıldı — kartı ayrıca indirebilirsin.')
+        setShareMsg('WhatsApp açıldı — kartı “Kartı İndir” ile ekleyebilirsin.')
       } else if (kind === 'x') {
         openXShare(text)
       } else if (kind === 'ig' || kind === 'native') {
-        const shared = await nativeShareStory(blob, text).catch(() => false)
-        if (!shared) {
-          downloadBlob(blob, 'cizbakalim-grup.png')
-          setShareMsg('Kart indirildi; Story’ye ekle.')
+        try {
+          const shared = await nativeShareStory(blob, text)
+          if (!shared) {
+            setShareMsg('Paylaş menüsü yok. İndirmek için “Kartı İndir”e bas.')
+          }
+        } catch (err) {
+          if (err instanceof ShareCancelledError) return
+          throw err
         }
       }
-    } catch {
+    } catch (err) {
+      if (err instanceof ShareCancelledError) {
+        setShareMsg(null)
+        return
+      }
       setShareMsg('Paylaşım tamamlanamadı.')
     } finally {
       setShareBusy(false)
@@ -707,7 +716,9 @@ export function DuelRoom() {
           {groupCardUrl && (
             <div className="story-card-preview group-card-preview">
               <p className="story-card-label">Grup paylaşım kartı</p>
-              <img src={groupCardUrl} alt="Grup özet kartı" />
+              <div className="story-card-scroll">
+                <img src={groupCardUrl} alt="Grup özet kartı" />
+              </div>
             </div>
           )}
 

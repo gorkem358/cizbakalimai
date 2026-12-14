@@ -15,16 +15,24 @@ export const COLORS = {
   red: '#E63946',
   blue: '#2D6CDF',
   yellow: '#F5C518',
+  green: '#2A9D8F',
+  orange: '#FF7A00',
+  purple: '#7B2CBF',
+  pink: '#FF5FA2',
 } as const
 
 export type BrushColor = keyof typeof COLORS | 'eraser'
 
 export const BRUSH_SIZES = {
-  thin: 4,
+  thin: 3,
   thick: 12,
 } as const
 
 export type BrushSizeKey = keyof typeof BRUSH_SIZES
+
+/** Galeri: bu puan ve üstü Ressamlar, altı Felaketler */
+export const GALLERY_ARTIST_MIN_SCORE = 60
+export const GALLERY_DISASTER_MAX_SCORE = 45
 
 export const SERVER_AWAY_LINES = [
   'Sunucu öğle yemeğine çıkmış, birazdan burada olur.',

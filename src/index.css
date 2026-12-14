@@ -14,8 +14,9 @@
   --stroke: #1a0f08;
   --shadow: #1a0f08;
   --radius: 28px;
-  --font-display: 'Baloo 2', 'Fredoka', system-ui, sans-serif;
-  --font-body: 'Sniglet', 'Fredoka', system-ui, sans-serif;
+  /* Fredoka + Nunito: Latin Extended (Türkçe ğüşıöç) tam destek */
+  --font-display: 'Fredoka', 'Nunito', sans-serif;
+  --font-body: 'Nunito', 'Fredoka', sans-serif;
   color: var(--ink);
   background-color: var(--bg-0);
   background-image:
@@ -52,6 +53,9 @@ body,
 
 body {
   margin: 0;
+  font-weight: 600;
+  line-height: 1.45;
+  letter-spacing: 0.01em;
 }
 
 button,

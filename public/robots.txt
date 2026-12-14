@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+
+Disallow: /duel/
+
+Sitemap: https://cizbakalimai.netlify.app/sitemap.xml

@@ -8,6 +8,13 @@ export interface StoryCardInput {
   drawingDataUrl: string
 }
 
+export class ShareCancelledError extends Error {
+  override name = 'ShareCancelledError'
+  constructor() {
+    super('share cancelled')
+  }
+}
+
 function wrapText(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -45,7 +52,18 @@ function wrapText(
   return cursorY
 }
 
+async function waitForFonts(): Promise<void> {
+  if (typeof document !== 'undefined' && document.fonts?.ready) {
+    try {
+      await document.fonts.ready
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
 export async function buildStoryCardPng(input: StoryCardInput): Promise<Blob> {
+  await waitForFonts()
   const canvas = document.createElement('canvas')
   canvas.width = STORY_WIDTH
   canvas.height = STORY_HEIGHT
@@ -66,11 +84,11 @@ export async function buildStoryCardPng(input: StoryCardInput): Promise<Blob> {
   ctx.strokeRect(40, 40, STORY_WIDTH - 80, STORY_HEIGHT - 80)
 
   ctx.fillStyle = '#1C1208'
-  ctx.font = '700 78px Fredoka, sans-serif'
+  ctx.font = '700 78px Fredoka, Nunito, sans-serif'
   ctx.textAlign = 'center'
   ctx.fillText('ÇizBakalım AI', STORY_WIDTH / 2, 180)
 
-  ctx.font = '600 44px Fredoka, sans-serif'
+  ctx.font = '600 44px Fredoka, Nunito, sans-serif'
   ctx.fillStyle = '#FF3B5C'
   wrapText(ctx, input.prompt, STORY_WIDTH / 2, 270, STORY_WIDTH - 160, 54, 3)
 
@@ -101,14 +119,14 @@ export async function buildStoryCardPng(input: StoryCardInput): Promise<Blob> {
   ctx.lineWidth = 8
   ctx.stroke()
   ctx.fillStyle = '#FFFFFF'
-  ctx.font = '700 68px Fredoka, sans-serif'
+  ctx.font = '700 68px Fredoka, Nunito, sans-serif'
   ctx.fillText(String(input.score), STORY_WIDTH / 2, 1468)
   ctx.font = '700 28px Nunito, sans-serif'
   ctx.fillText('/ 100', STORY_WIDTH / 2, 1515)
 
   ctx.fillStyle = '#1C1208'
-  ctx.font = '700 36px Fredoka, sans-serif'
-  ctx.fillText(`AI: ${input.aiGuess}`, STORY_WIDTH / 2, 1610)
+  ctx.font = '700 36px Fredoka, Nunito, sans-serif'
+  ctx.fillText(`Jüri: ${input.aiGuess}`, STORY_WIDTH / 2, 1610)
   ctx.font = '700 32px Nunito, sans-serif'
   wrapText(ctx, input.roast, STORY_WIDTH / 2, 1685, STORY_WIDTH - 160, 42, 4)
 
@@ -133,8 +151,8 @@ export function downloadBlob(blob: Blob, filename = 'cizbakalim-story.png'): voi
 }
 
 export function buildShareText(input: Pick<StoryCardInput, 'prompt' | 'score' | 'aiGuess'>): string {
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://cizbakalim.app'
-  return `ÇizBakalım AI — "${input.prompt}" için ${input.score}/100\nAI dedi ki: ${input.aiGuess}\n${origin}`
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://cizbakalim.ai'
+  return `ÇizBakalım AI — "${input.prompt}" için ${input.score}/100\nJüri dedi ki: ${input.aiGuess}\n${origin}`
 }
 
 export function openWhatsAppShare(text: string): void {
@@ -156,6 +174,7 @@ export async function buildGroupRecapPng(
   prompt: string,
   entries: GroupRecapEntry[],
 ): Promise<Blob> {
+  await waitForFonts()
   const sorted = [...entries].sort((a, b) => b.score - a.score)
   const cols = sorted.length <= 2 ? sorted.length : Math.min(3, sorted.length)
   const rows = Math.ceil(sorted.length / cols)
@@ -183,11 +202,11 @@ export async function buildGroupRecapPng(
   ctx.strokeRect(16, 16, width - 32, height - 32)
 
   ctx.fillStyle = '#1C1208'
-  ctx.font = '700 54px Fredoka, sans-serif'
+  ctx.font = '700 54px Fredoka, Nunito, sans-serif'
   ctx.textAlign = 'center'
   ctx.fillText('ÇizBakalım AI · Grup', width / 2, 90)
   ctx.fillStyle = '#FF3B5C'
-  ctx.font = '700 36px Fredoka, sans-serif'
+  ctx.font = '700 36px Fredoka, Nunito, sans-serif'
   ctx.fillText(prompt, width / 2, 150)
 
   for (let i = 0; i < sorted.length; i += 1) {
@@ -213,7 +232,7 @@ export async function buildGroupRecapPng(
     ctx.drawImage(img, x + 8, y + 8, cell - 32, cell - 32)
 
     ctx.fillStyle = '#1C1208'
-    ctx.font = '700 26px Fredoka, sans-serif'
+    ctx.font = '700 26px Fredoka, Nunito, sans-serif'
     ctx.textAlign = 'left'
     ctx.fillText(`${entry.nickname} · ${entry.score}`, x + 4, y + cell + 20)
   }
@@ -226,15 +245,33 @@ export async function buildGroupRecapPng(
   })
 }
 
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === 'AbortError') ||
+    (typeof err === 'object' &&
+      err !== null &&
+      'name' in err &&
+      (err as { name: string }).name === 'AbortError')
+  )
+}
+
+/** Returns true if shared. Throws ShareCancelledError on cancel. Returns false if unsupported. */
 export async function nativeShareStory(blob: Blob, text: string): Promise<boolean> {
   const file = new File([blob], 'cizbakalim-story.png', { type: 'image/png' })
   if (!navigator.canShare?.({ files: [file] })) {
     return false
   }
-  await navigator.share({
-    files: [file],
-    title: 'ÇizBakalım AI',
-    text,
-  })
-  return true
+  try {
+    await navigator.share({
+      files: [file],
+      title: 'ÇizBakalım AI',
+      text,
+    })
+    return true
+  } catch (err) {
+    if (isAbortError(err)) {
+      throw new ShareCancelledError()
+    }
+    throw err
+  }
 }

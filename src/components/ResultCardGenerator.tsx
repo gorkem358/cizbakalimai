@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { EvaluateResponse } from '../lib/types'
 import {
+  ShareCancelledError,
   buildShareText,
   buildStoryCardPng,
   downloadBlob,
@@ -180,7 +181,11 @@ export function ResultCardGenerator({
     setStatusMsg(null)
     try {
       await fn()
-    } catch {
+    } catch (err) {
+      if (err instanceof ShareCancelledError) {
+        setStatusMsg(null)
+        return
+      }
       setStatusMsg('Paylaşım tamamlanamadı, tekrar dene.')
     } finally {
       setShareBusy(false)
@@ -196,18 +201,22 @@ export function ResultCardGenerator({
   const handleInstagram = () =>
     withBusy(async () => {
       const blob = await ensureBlob()
-      const shared = await nativeShareStory(blob, shareText).catch(() => false)
-      if (shared) {
-        setStatusMsg('Paylaş menüsünden Instagram’ı seç.')
-        return
+      try {
+        const shared = await nativeShareStory(blob, shareText)
+        if (shared) {
+          setStatusMsg('Paylaş menüsünden Instagram’ı seç.')
+          return
+        }
+        setStatusMsg('Paylaş menüsü yok. “Kartı İndir” ile kaydedip Story’ye ekle.')
+      } catch (err) {
+        if (err instanceof ShareCancelledError) return
+        throw err
       }
-      downloadBlob(blob)
-      setStatusMsg('Kart indirildi. Instagram’da Story → Galeri’den seç.')
     })
 
   const handleWhatsApp = () => {
     openWhatsAppShare(shareText)
-    setStatusMsg('WhatsApp açıldı. İstersen kartı ayrıca indirip ekle.')
+    setStatusMsg('WhatsApp açıldı. İstersen kartı “Kartı İndir” ile ekle.')
   }
 
   const handleX = () => {
@@ -218,13 +227,17 @@ export function ResultCardGenerator({
   const handleNativeShare = () =>
     withBusy(async () => {
       const blob = await ensureBlob()
-      const shared = await nativeShareStory(blob, shareText).catch(() => false)
-      if (!shared) {
-        downloadBlob(blob)
-        setStatusMsg('Cihaz paylaşımı yok; kart indirildi.')
-        return
+      try {
+        const shared = await nativeShareStory(blob, shareText)
+        if (!shared) {
+          setStatusMsg('Cihaz paylaşımı yok. İndirmek için “Kartı İndir”e bas.')
+          return
+        }
+        setStatusMsg(null)
+      } catch (err) {
+        if (err instanceof ShareCancelledError) return
+        throw err
       }
-      setStatusMsg(null)
     })
 
   const handlePublish = async () => {
@@ -299,7 +312,9 @@ export function ResultCardGenerator({
               {storyUrl && (
                 <div className="story-card-preview">
                   <p className="story-card-label">Paylaşım kartı</p>
-                  <img src={storyUrl} alt="Paylaşım kartı önizleme" />
+                  <div className="story-card-scroll">
+                    <img src={storyUrl} alt="Paylaşım kartı önizleme" />
+                  </div>
                 </div>
               )}
 

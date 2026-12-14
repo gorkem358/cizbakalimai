@@ -1,17 +1,37 @@
 import { useCallback, useEffect, useState } from 'react'
+import {
+  GALLERY_ARTIST_MIN_SCORE,
+  GALLERY_DISASTER_MAX_SCORE,
+} from '../lib/constants'
 import { getSupabase, isSupabaseConfigured } from '../lib/supabase'
 import type { GallerySort, PublicDrawing } from '../lib/types'
 
-const TABS: { id: GallerySort; label: string }[] = [
-  { id: 'disasters', label: 'Felaketler' },
-  { id: 'artists', label: 'Ressamlar' },
-  { id: 'laughs', label: 'En Çok Gülünenler' },
+const TABS: { id: GallerySort; label: string; hint: string }[] = [
+  {
+    id: 'disasters',
+    label: 'Felaketler',
+    hint: `${GALLERY_DISASTER_MAX_SCORE} puan ve altı`,
+  },
+  {
+    id: 'artists',
+    label: 'Ressamlar',
+    hint: `${GALLERY_ARTIST_MIN_SCORE}+ puan`,
+  },
+  { id: 'laughs', label: 'En Çok Gülünenler', hint: 'En çok 😂' },
 ]
+
+const LOADING_LINES = [
+  'Fotolar çekiliyor…',
+  'Galerici makinesi ısınıyor…',
+  'Felaketler arşivden çıkıyor…',
+  'Yükleniyor, az sabır…',
+] as const
 
 export function GalleryGrid() {
   const [sort, setSort] = useState<GallerySort>('disasters')
   const [items, setItems] = useState<PublicDrawing[]>([])
   const [loading, setLoading] = useState(false)
+  const [loadingLine, setLoadingLine] = useState<string>(LOADING_LINES[0])
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
@@ -23,13 +43,20 @@ export function GalleryGrid() {
     if (!supabase) return
 
     setLoading(true)
+    setLoadingLine(LOADING_LINES[Math.floor(Math.random() * LOADING_LINES.length)]!)
     setError(null)
 
     let query = supabase.from('public_drawings').select('*').limit(24)
     if (sort === 'disasters') {
-      query = query.order('score', { ascending: true }).order('created_at', { ascending: false })
+      query = query
+        .lte('score', GALLERY_DISASTER_MAX_SCORE)
+        .order('score', { ascending: true })
+        .order('created_at', { ascending: false })
     } else if (sort === 'artists') {
-      query = query.order('score', { ascending: false }).order('created_at', { ascending: false })
+      query = query
+        .gte('score', GALLERY_ARTIST_MIN_SCORE)
+        .order('score', { ascending: false })
+        .order('created_at', { ascending: false })
     } else {
       query = query.order('laugh_count', { ascending: false })
     }
@@ -58,12 +85,14 @@ export function GalleryGrid() {
     await supabase.from('public_drawings').update({ laugh_count: next }).eq('id', id)
   }
 
+  const activeHint = TABS.find((t) => t.id === sort)?.hint
+
   return (
     <section className="gallery" id="gallery">
       <header className="section-head">
         <h2>Günün Felaketleri</h2>
         <p>
-          Sonuç ekranından “galeriye gönder” diyenler burada. En düşük / en yüksek / en çok gülünenler.
+          Sonuç ekranından “galeriye gönder” diyenler burada. Düşük puan felaket, yüksek puan ressam.
         </p>
       </header>
 
@@ -81,12 +110,17 @@ export function GalleryGrid() {
           </button>
         ))}
       </div>
+      {activeHint && <p className="muted gallery-filter-hint">{activeHint}</p>}
 
-      {loading && <p className="muted">Yükleniyor…</p>}
+      {loading && (
+        <p className="muted gallery-loading" aria-live="polite">
+          {loadingLine}
+        </p>
+      )}
       {error && <p className="status-msg">{error}</p>}
       {!loading && !error && items.length === 0 && (
         <p className="muted">
-          Galeri şu an boş — lokalde de normal. Solo bitince “Bu rezaleti galeriye gönder” ile ilk kaydı at.
+          Bu rafta henüz kimse yok. Solo bitince “Bu rezaleti galeriye gönder” ile ilk kaydı at.
         </p>
       )}
 
@@ -96,7 +130,9 @@ export function GalleryGrid() {
             <img src={item.image_url} alt={item.prompt_text} loading="lazy" />
             <div className="gallery-meta">
               <strong>{item.prompt_text}</strong>
-              <span>{item.score}/100 · AI: {item.ai_guess}</span>
+              <span>
+                {item.score}/100 · Jüri: {item.ai_guess}
+              </span>
               <p>{item.ai_roast}</p>
               <button type="button" className="laugh-btn" onClick={() => void laugh(item.id)}>
                 😂 {item.laugh_count}

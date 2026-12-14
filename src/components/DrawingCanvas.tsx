@@ -33,9 +33,9 @@ export function DrawingCanvas({
   const drawingRef = useRef(false)
   const startedRef = useRef(false)
   const colorRef = useRef<BrushColor>('black')
-  const sizeRef = useRef<BrushSizeKey>('thick')
+  const sizeRef = useRef<BrushSizeKey>('thin')
   const [color, setColor] = useState<BrushColor>('black')
-  const [size, setSize] = useState<BrushSizeKey>('thick')
+  const [size, setSize] = useState<BrushSizeKey>('thin')
   const [remainingMs, setRemainingMs] = useState(durationMs)
   const [timerRunning, setTimerRunning] = useState(autoStartTimer)
   const onTimeUpRef = useRef(onTimeUp)
@@ -228,18 +228,20 @@ export function DrawingCanvas({
         />
 
         <div className="toolbar toolbar--hud" role="toolbar" aria-label="Çizim araçları">
-          {(Object.keys(COLORS) as Array<keyof typeof COLORS>).map((key) => (
-            <button
-              key={key}
-              type="button"
-              className={`swatch ${color === key ? 'is-active' : ''}`}
-              style={{ background: COLORS[key] }}
-              aria-label={key}
-              aria-pressed={color === key}
-              disabled={locked}
-              onClick={() => setColor(key)}
-            />
-          ))}
+          <div className="toolbar__swatches" role="group" aria-label="Renkler">
+            {(Object.keys(COLORS) as Array<keyof typeof COLORS>).map((key) => (
+              <button
+                key={key}
+                type="button"
+                className={`swatch ${color === key ? 'is-active' : ''}`}
+                style={{ background: COLORS[key] }}
+                aria-label={key}
+                aria-pressed={color === key}
+                disabled={locked}
+                onClick={() => setColor(key)}
+              />
+            ))}
+          </div>
           <button
             type="button"
             className={`tool ${color === 'eraser' ? 'is-active' : ''}`}
@@ -251,21 +253,25 @@ export function DrawingCanvas({
           </button>
           <button
             type="button"
-            className={`tool ${size === 'thin' ? 'is-active' : ''}`}
+            className={`tool tool--brush ${size === 'thin' ? 'is-active' : ''}`}
             disabled={locked}
+            aria-label="İnce fırça"
             aria-pressed={size === 'thin'}
+            title="İnce"
             onClick={() => setSize('thin')}
           >
-            İnce
+            <span className="brush-line brush-line--thin" aria-hidden="true" />
           </button>
           <button
             type="button"
-            className={`tool ${size === 'thick' ? 'is-active' : ''}`}
+            className={`tool tool--brush ${size === 'thick' ? 'is-active' : ''}`}
             disabled={locked}
+            aria-label="Kalın fırça"
             aria-pressed={size === 'thick'}
+            title="Kalın"
             onClick={() => setSize('thick')}
           >
-            Kalın
+            <span className="brush-line brush-line--thick" aria-hidden="true" />
           </button>
           <button type="button" className="tool tool--danger" disabled={locked} onClick={clearAll}>
             Temizle
