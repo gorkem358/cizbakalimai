@@ -6,15 +6,17 @@ import { ServerAway } from './ServerAway'
 import { pickRandomPrompt } from '../lib/prompts'
 import { DUEL_CODE_LENGTH, MAX_ROOM_PLAYERS } from '../lib/constants'
 import { exportCanvasToJpegBase64, isEffectivelyEmpty } from '../lib/canvasExport'
-import { emptyDrawingResult, evaluateDrawing } from '../lib/api'
+import { emptyDrawingResult, evaluateDrawing, publishToGallery } from '../lib/api'
 import { getSupabase, isSupabaseConfigured } from '../lib/supabase'
 import {
-  ShareCancelledError,
   buildGroupRecapPng,
-  buildShareText,
+  buildInviteText,
+  buildShareCaption,
   buildStoryCardPng,
   downloadBlob,
-  nativeShareStory,
+  openWhatsAppShare,
+  shareDrawingImage,
+  type ImageShareTarget,
 } from '../lib/storyCard'
 import type { EvaluateResponse } from '../lib/types'
 
@@ -176,6 +178,7 @@ export function DuelRoom() {
   const [roomError, setRoomError] = useState<string | null>(null)
   const [shareBusy, setShareBusy] = useState(false)
   const [shareMsg, setShareMsg] = useState<string | null>(null)
+  const [galleryMsg, setGalleryMsg] = useState<string | null>(null)
   const [groupCardUrl, setGroupCardUrl] = useState<string | null>(null)
 
   const shareUrl = useMemo(() => `${window.location.origin}/duel/${code}`, [code])
@@ -254,6 +257,7 @@ export function DuelRoom() {
           setRevealIndex(0)
           setGroupCardUrl(null)
           setShareMsg(null)
+          setGalleryMsg(null)
           setLocked(false)
           evaluatingRef.current = false
         }
@@ -387,6 +391,7 @@ export function DuelRoom() {
     setRevealIndex(0)
     setGroupCardUrl(null)
     setShareMsg(null)
+    setGalleryMsg(null)
     setLocked(false)
     evaluatingRef.current = false
     const nextPrompt = pickRandomPrompt().text
@@ -463,20 +468,9 @@ export function DuelRoom() {
     setCopyMsg(ok ? 'Link kopyalandı!' : 'Kopyalanamadı, uzun basıp seç.')
   }
 
-  const handleInviteLink = async () => {
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: 'ÇizBakalım AI — Grup odası',
-          text: `Odaya katıl (${code}), rumuzunu yaz ve çiz!`,
-          url: shareUrl,
-        })
-        return
-      } catch {
-        // iptal / destek yok → kopyala
-      }
-    }
-    await handleCopyLink()
+  const handleInviteWhatsApp = () => {
+    openWhatsAppShare(buildInviteText(code, shareUrl))
+    setCopyMsg('WhatsApp açıldı — davet mesajını gönder.')
   }
 
   const playAgain = () => {
@@ -540,64 +534,51 @@ export function DuelRoom() {
     )
   }
 
-  const shareImageCard = async (
-    blob: Blob,
-    text: string,
-    kind: 'download' | 'ig' | 'wa' | 'x' | 'native',
-    filename: string,
-  ) => {
-    if (kind === 'download') {
-      downloadBlob(blob, filename)
+  const shareImageCard = async (blob: Blob, caption: string, target: ImageShareTarget | 'download') => {
+    if (target === 'download') {
+      downloadBlob(blob, 'cizbakalim-story.png')
       setShareMsg('Kart indirildi.')
       return
     }
-    try {
-      const shared = await nativeShareStory(blob, text)
-      if (shared) {
-        setShareMsg(
-          kind === 'ig'
-            ? 'Paylaş menüsünden Instagram’ı seç.'
-            : kind === 'wa'
-              ? 'Paylaş menüsünden WhatsApp’ı seç.'
-              : kind === 'x'
-                ? 'Paylaş menüsünden X’i seç.'
-                : null,
-        )
-        return
-      }
-      setShareMsg('Paylaş menüsü yok. İndirmek için “Kartı İndir”e bas.')
-    } catch (err) {
-      if (err instanceof ShareCancelledError) {
-        setShareMsg(null)
-        return
-      }
-      throw err
+    const outcome = await shareDrawingImage(blob, caption, target)
+    if (outcome === 'cancelled') {
+      setShareMsg(null)
+      return
     }
+    if (outcome === 'shared') {
+      setShareMsg(
+        target === 'wa'
+          ? 'WhatsApp’ta görseli seçip gönder.'
+          : target === 'x'
+            ? 'X’te görseli seçip gönder.'
+            : target === 'ig'
+              ? 'Instagram’da görseli seçip Story’ye ekle.'
+              : null,
+      )
+      return
+    }
+    setShareMsg('Kart indirildi; sohbete / gönderiye ekleyebilirsin.')
   }
 
-  const shareGroupCard = async (kind: 'download' | 'ig' | 'wa' | 'x' | 'native') => {
+  const shareGroupCard = async (target: ImageShareTarget | 'download') => {
     setShareBusy(true)
     setShareMsg(null)
     try {
       const blob = await ensureGroupCardBlob()
-      const text = buildShareText({
+      const caption = buildShareCaption({
         prompt,
         score: Math.max(...submissions.map((s) => s.result?.score ?? 0), 0),
         aiGuess: `Grup turu · ${submissions.length} kişi`,
       })
-      await shareImageCard(blob, text, kind, 'cizbakalim-grup.png')
-    } catch (err) {
-      if (err instanceof ShareCancelledError) {
-        setShareMsg(null)
-        return
-      }
+      await shareImageCard(blob, caption, target)
+    } catch {
       setShareMsg('Paylaşım tamamlanamadı.')
     } finally {
       setShareBusy(false)
     }
   }
 
-  const shareMyDrawing = async (kind: 'download' | 'ig' | 'wa' | 'x' | 'native') => {
+  const shareMyDrawing = async (target: ImageShareTarget | 'download') => {
     const mine = submissions.find((s) => s.playerId === playerId)
     if (!mine?.result) {
       setShareMsg('Senin çizimin / jüri sonucu yok.')
@@ -613,21 +594,43 @@ export function DuelRoom() {
         roast: mine.result.roast,
         drawingDataUrl: mine.imageBase64,
       })
-      const text = buildShareText({
+      const caption = buildShareCaption({
         prompt,
         score: mine.result.score,
         aiGuess: mine.result.ai_guess,
       })
-      await shareImageCard(blob, text, kind, 'cizbakalim-cizimim.png')
-    } catch (err) {
-      if (err instanceof ShareCancelledError) {
-        setShareMsg(null)
-        return
-      }
+      await shareImageCard(blob, caption, target)
+    } catch {
       setShareMsg('Çizimin paylaşılamadı.')
     } finally {
       setShareBusy(false)
     }
+  }
+
+  const publishMineToGallery = async () => {
+    const mine = submissions.find((s) => s.playerId === playerId)
+    if (!mine?.result) {
+      setGalleryMsg('Senin çizimin / jüri sonucu yok.')
+      return
+    }
+    if (!mine.result.evaluation_token) {
+      setGalleryMsg('Galeri jetonu yok — jüri yanıtı eksik veya JWT ayarı yok.')
+      return
+    }
+    if (!mine.result.is_safe) {
+      setGalleryMsg('Jüri bu çizimi galeri için uygun bulmadı.')
+      return
+    }
+    setGalleryMsg('Galeriye gönderiliyor…')
+    const res = await publishToGallery({
+      evaluation_token: mine.result.evaluation_token,
+      imageBase64: mine.imageBase64,
+    })
+    if ('error' in res) {
+      setGalleryMsg(res.error)
+      return
+    }
+    setGalleryMsg('Galeriye düştü — çizimin artık orada.')
   }
 
   if (!code) {
@@ -662,7 +665,10 @@ export function DuelRoom() {
       <header className="duel-head">
         <div>
           <h2>Oda · {code}</h2>
-          <p className="muted">Sen: <strong>{nickname}</strong>{isHost ? ' (oda sahibi)' : ''}</p>
+          <p className="muted">
+            Sen: <strong>{nickname}</strong>
+            {isHost ? ' (Oyun Sahibi)' : ''}
+          </p>
         </div>
       </header>
 
@@ -672,8 +678,11 @@ export function DuelRoom() {
             <button type="button" className="invite-link" onClick={() => void handleCopyLink()}>
               {shareUrl}
             </button>
-            <button type="button" className="btn btn--sky" onClick={() => void handleInviteLink()}>
-              Davet et
+            <button type="button" className="btn btn--sky" onClick={() => void handleCopyLink()}>
+              Linki kopyala
+            </button>
+            <button type="button" className="btn btn--wa" onClick={handleInviteWhatsApp}>
+              WhatsApp
             </button>
           </div>
           {copyMsg && <p className="muted">{copyMsg}</p>}
@@ -687,7 +696,7 @@ export function DuelRoom() {
             {players.map((p) => (
               <li key={p.playerId}>
                 <span>{p.nickname}</span>
-                {p.isHost && <em>host</em>}
+                {p.isHost && <em>Oyun Sahibi</em>}
                 {p.playerId === playerId && <em>sen</em>}
               </li>
             ))}
@@ -700,7 +709,7 @@ export function DuelRoom() {
             </button>
           )}
           {!isHost && status === 'lobby' && (
-            <p className="thinking">Oda sahibi başlatınca 3-2-1 gelecek…</p>
+            <p className="thinking">Oyun Sahibi başlatınca 3-2-1 gelecek…</p>
           )}
           {roomError && <p className="status-msg">{roomError}</p>}
         </>
@@ -798,7 +807,7 @@ export function DuelRoom() {
             </div>
           )}
 
-          <p className="muted share-hint">Grup kartını (çizimleri) paylaş — oyun linki değil.</p>
+          <p className="muted share-hint">Grup kartını görsel olarak paylaş</p>
           <div className="share-grid" role="group" aria-label="Grup kartı paylaşımı">
             <button type="button" className="btn btn--ig" disabled={shareBusy} onClick={() => void shareGroupCard('ig')}>
               Instagram
@@ -816,29 +825,38 @@ export function DuelRoom() {
 
           {submissions.some((s) => s.playerId === playerId && s.result) && (
             <>
-              <p className="muted share-hint">Kendi çizimini story kartı olarak paylaş</p>
+              <p className="muted share-hint">Kendi çizimini paylaş</p>
               <div className="share-grid" role="group" aria-label="Kendi çizimimi paylaş">
-                <button
-                  type="button"
-                  className="btn btn--ghost"
-                  disabled={shareBusy}
-                  onClick={() => void shareMyDrawing('native')}
-                >
-                  Çizimimi Paylaş
+                <button type="button" className="btn btn--wa" disabled={shareBusy} onClick={() => void shareMyDrawing('wa')}>
+                  WhatsApp
+                </button>
+                <button type="button" className="btn btn--x" disabled={shareBusy} onClick={() => void shareMyDrawing('x')}>
+                  X
+                </button>
+                <button type="button" className="btn btn--ig" disabled={shareBusy} onClick={() => void shareMyDrawing('ig')}>
+                  Instagram
                 </button>
                 <button
                   type="button"
-                  className="btn btn--ghost"
+                  className="btn btn--sky"
                   disabled={shareBusy}
                   onClick={() => void shareMyDrawing('download')}
                 >
-                  Çizimimi İndir
+                  İndir
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--ghost share-grid__full"
+                  onClick={() => void publishMineToGallery()}
+                >
+                  Bu rezaleti galeriye gönder
                 </button>
               </div>
             </>
           )}
 
           {shareMsg && <p className="status-msg">{shareMsg}</p>}
+          {galleryMsg && <p className="status-msg">{galleryMsg}</p>}
 
           <div className="done-actions">
             {isHost ? (
@@ -846,7 +864,7 @@ export function DuelRoom() {
                 Tekrar Oyna
               </button>
             ) : (
-              <p className="thinking">Oda sahibi “Tekrar Oyna” deyince yeni tur başlar…</p>
+              <p className="thinking">Oyun Sahibi “Tekrar Oyna” deyince yeni tur başlar…</p>
             )}
             <button type="button" className="btn btn--accent" onClick={() => navigate('/')}>
               Ana sayfa

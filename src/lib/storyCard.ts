@@ -155,6 +155,15 @@ export function buildShareText(input: Pick<StoryCardInput, 'prompt' | 'score' | 
   return `ÇizBakalım AI — "${input.prompt}" için ${input.score}/100\nJüri dedi ki: ${input.aiGuess}\n${origin}`
 }
 
+/** Görsel paylaşımda URL yok — yoksa WhatsApp/X link/uygulama gibi davranıyor. */
+export function buildShareCaption(input: Pick<StoryCardInput, 'prompt' | 'score' | 'aiGuess'>): string {
+  return `ÇizBakalım AI — "${input.prompt}" · ${input.score}/100\nJüri: ${input.aiGuess}`
+}
+
+export function buildInviteText(code: string, url: string): string {
+  return `ÇizBakalım AI grup odası!\nKod: ${code}\nKatıl: ${url}`
+}
+
 export function openWhatsAppShare(text: string): void {
   window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer')
 }
@@ -255,23 +264,69 @@ function isAbortError(err: unknown): boolean {
   )
 }
 
-/** Returns true if shared. Throws ShareCancelledError on cancel. Returns false if unsupported. */
-export async function nativeShareStory(blob: Blob, text: string): Promise<boolean> {
-  const file = new File([blob], 'cizbakalim-story.png', { type: 'image/png' })
-  if (!navigator.canShare?.({ files: [file] })) {
+/**
+ * Görseli Web Share ile paylaşır (url/title YOK — uygulama/link paylaşımı tetiklenmesin).
+ * true = paylaşıldı, false = destek yok. İptalde ShareCancelledError.
+ */
+export async function nativeShareStory(blob: Blob, caption = ''): Promise<boolean> {
+  if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') {
     return false
   }
+
+  const file = new File([blob], 'cizbakalim-story.png', { type: 'image/png' })
+  const withFiles = { files: [file], text: caption || undefined }
+  const filesOnly = { files: [file] }
+
+  const payloads: ShareData[] = []
+  if (navigator.canShare?.(withFiles)) payloads.push(withFiles)
+  else if (navigator.canShare?.(filesOnly)) payloads.push(filesOnly)
+  else return false
+
   try {
-    await navigator.share({
-      files: [file],
-      title: 'ÇizBakalım AI',
-      text,
-    })
+    await navigator.share(payloads[0]!)
     return true
   } catch (err) {
     if (isAbortError(err)) {
       throw new ShareCancelledError()
     }
+    // Bazı tarayıcılarda text+files patlar; yalnız dosya dene
+    if (payloads[0] !== filesOnly && navigator.canShare?.(filesOnly)) {
+      try {
+        await navigator.share(filesOnly)
+        return true
+      } catch (err2) {
+        if (isAbortError(err2)) throw new ShareCancelledError()
+        throw err2
+      }
+    }
     throw err
   }
+}
+
+export type ImageShareTarget = 'wa' | 'x' | 'ig' | 'native'
+
+/**
+ * WhatsApp / X / IG: önce görsel Web Share.
+ * Destek yoksa kartı indirir + (WA/X için) metin intent açar.
+ */
+export async function shareDrawingImage(
+  blob: Blob,
+  caption: string,
+  target: ImageShareTarget,
+): Promise<'shared' | 'downloaded-fallback' | 'cancelled'> {
+  try {
+    const shared = await nativeShareStory(blob, caption)
+    if (shared) return 'shared'
+  } catch (err) {
+    if (err instanceof ShareCancelledError) return 'cancelled'
+    // devam → fallback
+  }
+
+  downloadBlob(blob, 'cizbakalim-story.png')
+  if (target === 'wa') {
+    openWhatsAppShare(`${caption}\n(Görsel indirildi — sohbete ekle)`)
+  } else if (target === 'x') {
+    openXShare(caption)
+  }
+  return 'downloaded-fallback'
 }

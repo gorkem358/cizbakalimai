@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { EvaluateResponse } from '../lib/types'
 import {
-  ShareCancelledError,
-  buildShareText,
+  buildShareCaption,
   buildStoryCardPng,
   downloadBlob,
-  nativeShareStory,
+  shareDrawingImage,
+  type ImageShareTarget,
 } from '../lib/storyCard'
 import { publishToGallery } from '../lib/api'
 
@@ -42,7 +42,6 @@ export function ResultCardGenerator({
   const [statusMsg, setStatusMsg] = useState<string | null>(null)
   const [storyUrl, setStoryUrl] = useState<string | null>(null)
   const [storyBlob, setStoryBlob] = useState<Blob | null>(null)
-  const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function'
 
   const scoreDoneRef = useRef(false)
   const roastDoneRef = useRef(false)
@@ -168,7 +167,7 @@ export function ResultCardGenerator({
     return blob
   }
 
-  const shareText = buildShareText({
+  const shareCaption = buildShareCaption({
     prompt,
     score: result.score,
     aiGuess: result.ai_guess,
@@ -179,11 +178,7 @@ export function ResultCardGenerator({
     setStatusMsg(null)
     try {
       await fn()
-    } catch (err) {
-      if (err instanceof ShareCancelledError) {
-        setStatusMsg(null)
-        return
-      }
+    } catch {
       setStatusMsg('Paylaşım tamamlanamadı, tekrar dene.')
     } finally {
       setShareBusy(false)
@@ -196,47 +191,36 @@ export function ResultCardGenerator({
       setStatusMsg('Story kartı indirildi. Instagram Story’ye ekleyebilirsin.')
     })
 
-  const handleInstagram = () =>
+  const shareTo = (target: ImageShareTarget) =>
     withBusy(async () => {
       const blob = await ensureBlob()
-      try {
-        const shared = await nativeShareStory(blob, shareText)
-        if (shared) {
-          setStatusMsg('Paylaş menüsünden Instagram’ı seç.')
-          return
-        }
-        setStatusMsg('Paylaş menüsü yok. “Kartı İndir” ile kaydedip Story’ye ekle.')
-      } catch (err) {
-        if (err instanceof ShareCancelledError) return
-        throw err
+      const outcome = await shareDrawingImage(blob, shareCaption, target)
+      if (outcome === 'cancelled') {
+        setStatusMsg(null)
+        return
       }
-    })
-
-  const shareCardToApp = (app: 'wa' | 'x' | 'native') =>
-    withBusy(async () => {
-      const blob = await ensureBlob()
-      try {
-        const shared = await nativeShareStory(blob, shareText)
-        if (shared) {
-          setStatusMsg(
-            app === 'wa'
-              ? 'Paylaş menüsünden WhatsApp’ı seç — çizim kartı gidecek.'
-              : app === 'x'
-                ? 'Paylaş menüsünden X’i seç — çizim kartı gidecek.'
+      if (outcome === 'shared') {
+        setStatusMsg(
+          target === 'wa'
+            ? 'WhatsApp’ta görseli seçip gönder.'
+            : target === 'x'
+              ? 'X’te görseli seçip gönder.'
+              : target === 'ig'
+                ? 'Instagram’da görseli seçip Story’ye ekle.'
                 : null,
-          )
-          return
-        }
-        setStatusMsg('Paylaş menüsü yok. Çizim kartı için “Kartı İndir”e bas.')
-      } catch (err) {
-        if (err instanceof ShareCancelledError) return
-        throw err
+        )
+        return
       }
+      setStatusMsg(
+        target === 'wa' || target === 'x'
+          ? 'Kart indirildi; sohbete / gönderiye ekleyebilirsin.'
+          : 'Kart indirildi. Story → Galeri’den seç.',
+      )
     })
 
-  const handleWhatsApp = () => void shareCardToApp('wa')
-  const handleX = () => void shareCardToApp('x')
-  const handleNativeShare = () => void shareCardToApp('native')
+  const handleInstagram = () => void shareTo('ig')
+  const handleWhatsApp = () => void shareTo('wa')
+  const handleX = () => void shareTo('x')
 
   const handlePublish = async () => {
     if (!result.evaluation_token) {
@@ -329,16 +313,6 @@ export function ResultCardGenerator({
                 <button type="button" className="btn btn--sky" disabled={shareBusy} onClick={() => void handleDownload()}>
                   Kartı İndir
                 </button>
-                {canNativeShare && (
-                  <button
-                    type="button"
-                    className="btn btn--ghost share-grid__full"
-                    disabled={shareBusy}
-                    onClick={() => void handleNativeShare()}
-                  >
-                    Cihaz Paylaşımı
-                  </button>
-                )}
               </div>
             </aside>
           )}
