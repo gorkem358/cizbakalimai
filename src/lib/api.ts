@@ -83,7 +83,8 @@ export async function evaluateGroupDrawings(payload: {
   entries: GroupJudgeEntry[]
 }): Promise<{ ok: true; results: GroupJudgeResult[] } | { ok: false; message: string }> {
   const controller = new AbortController()
-  const timer = window.setTimeout(() => controller.abort(), VISION_TIMEOUT_MS + 25_000)
+  // Batch Netlify timeout’a yakınsa hızlı fail → client tek tek fallback
+  const timer = window.setTimeout(() => controller.abort(), VISION_TIMEOUT_MS + 8_000)
 
   try {
     const res = await fetch('/api/evaluate-group', {

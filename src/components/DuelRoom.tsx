@@ -13,7 +13,8 @@ import {
   type DrawDurationMs,
 } from '../lib/constants'
 import { exportCanvasToJpegBase64, isEffectivelyEmpty } from '../lib/canvasExport'
-import { emptyDrawingResult, evaluateGroupDrawings, publishToGallery } from '../lib/api'
+import { emptyDrawingResult, publishToGallery } from '../lib/api'
+import { evaluateGroupWithFallback } from '../lib/judgeRetry'
 import { getSupabase, isSupabaseConfigured } from '../lib/supabase'
 import {
   buildGroupRecapPng,
@@ -450,52 +451,18 @@ export function DuelRoom() {
         ...emptyDrawingResult(promptText),
       }))
 
-      let lastError: string | null = null
-      for (let attempt = 0; attempt < 3; attempt += 1) {
-        if (attempt > 0) {
-          setJudgeToast(
-            attempt === 1
-              ? 'Jüri kahve almaya gitmiş, peşinden gidiyorum…'
-              : 'Yorumu kapıda yakalıyorum, az bekle…',
-          )
-          await new Promise((r) => window.setTimeout(r, 900 + attempt * 500))
-        }
-
-        if (toJudge.length === 0) break
-
-        setJudgeToast(
-          `Jüri ${toJudge.length} çizimi birlikte puanlıyor (${attempt + 1}/3)…`,
-        )
-        const outcome = await evaluateGroupDrawings({
-          prompt: promptText,
-          entries: toJudge.map((s) => ({
+      if (toJudge.length > 0) {
+        const judged = await evaluateGroupWithFallback(
+          promptText,
+          toJudge.map((s) => ({
             id: s.playerId,
             nickname: s.nickname,
             imageBase64: s.imageBase64,
           })),
-        })
-
-        if (outcome.ok) {
-          for (const row of outcome.results) {
-            merged.push(row)
-          }
-          lastError = null
-          break
-        }
-        lastError = outcome.message
-      }
-
-      if (lastError && toJudge.length > 0) {
-        for (const s of toJudge) {
-          merged.push({
-            id: s.playerId,
-            score: 0,
-            ai_guess: 'Jüri yetişemedi',
-            roast: 'Bağlantı araya girdi; bir sonraki turda yakalarız.',
-            is_safe: true,
-            evaluation_token: '',
-            error: lastError,
-          })
+          (msg) => setJudgeToast(msg),
+        )
+        for (const row of judged) {
+          merged.push(row)
         }
       }
 

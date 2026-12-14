@@ -10,11 +10,11 @@ Format: Keep a Changelog benzeri; semantik sürümler uygulama kodu başladığ�
 
 ### Talepler
 
-#### 2026-12-14 — Jüri modeli geri alındı (flash-lite)
+#### 2026-12-14 — Jüri: flash-lite + batch→tek tek fallback
 
-* **Sorun:** `gemini-2.0-flash` retired (404); `gemini-3.8-flash` yavaş / aralıklı 503.
-* **Fix:** varsayılan tekrar `gemini-flash-lite-latest` (ilk stabil model).
-* **Not:** Netlify’da `GEMINI_MODEL` varsa `gemini-flash-lite-latest` yap veya sil.
+* Model: `gemini-flash-lite-latest` (ilk stabil).
+* Grup: ≤4 çizimde önce tek batch; fail/timeout veya >4 → çizim başına retry (eski yol).
+* Netlify `GEMINI_MODEL` varsa lite yap veya sil.
 * **Durum:** Yapıldı — push/deploy bekleniyor
 
 #### 2026-12-14 — Tuval/HUD, grup reveal+paylaşım, X, stil, galeri metni
