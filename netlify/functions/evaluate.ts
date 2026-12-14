@@ -64,7 +64,7 @@ export const handler: Handler = async (event) => {
       imageBase64,
       mode,
       opponentImageBase64: body.opponentImageBase64,
-      timeoutMs: 12_000,
+      timeoutMs: 22_000,
     })
   } catch (err) {
     const unavailable = err instanceof JudgeUnavailableError

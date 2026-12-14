@@ -8,6 +8,14 @@ export interface VisionJudgement {
   winner?: 1 | 2 | 'draw'
 }
 
+export interface GroupEntryJudgement {
+  id: string
+  score: number
+  ai_guess: string
+  roast: string
+  is_safe: boolean
+}
+
 export class JudgeUnavailableError extends Error {
   constructor(message = 'Judge unavailable') {
     super(message)
@@ -21,6 +29,34 @@ function stripDataUrl(base64: string): { mime: string; data: string } {
     return { mime: match[1]!, data: match[2]! }
   }
   return { mime: 'image/jpeg', data: base64 }
+}
+
+function getModel() {
+  const apiKey = process.env.GEMINI_API_KEY
+  if (!apiKey) {
+    throw new JudgeUnavailableError('GEMINI_API_KEY missing')
+  }
+  const genAI = new GoogleGenerativeAI(apiKey)
+  // flash: lite bazen boş/timeout; 2.0-flash daha stabil (AI Studio key)
+  const modelName = process.env.GEMINI_MODEL?.trim() || 'gemini-2.0-flash'
+  return genAI.getGenerativeModel({
+    model: modelName,
+    generationConfig: {
+      temperature: 0.85,
+      maxOutputTokens: 900,
+    },
+  })
+}
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  const raced = await Promise.race([
+    promise.then((r) => ({ ok: true as const, r })),
+    new Promise<{ ok: false }>((resolve) => setTimeout(() => resolve({ ok: false }), timeoutMs)),
+  ])
+  if (!raced.ok) {
+    throw new JudgeUnavailableError('Vision timeout or network error')
+  }
+  return raced.r
 }
 
 function parseJudgement(text: string): VisionJudgement {
@@ -50,6 +86,11 @@ function parseJudgement(text: string): VisionJudgement {
   }
 }
 
+const TONE = `Sen Türkçe konuşan esprili bir çizim jürisisin.
+Ton: komik, hafif iğneleyici, SAMİMİ. Kırıcı / aşağılayıcı / kişisel saldırı YASAK.
+"rezil", "berbat", "yeteneksiz", "saçma sapan" gibi ağır hakaret yok.
+Kısa, oyun havasında, gülümseten yorum yaz.`
+
 export async function judgeDrawing(opts: {
   prompt: string
   imageBase64: string
@@ -57,56 +98,120 @@ export async function judgeDrawing(opts: {
   opponentImageBase64?: string
   timeoutMs?: number
 }): Promise<VisionJudgement> {
-  const apiKey = process.env.GEMINI_API_KEY
-  if (!apiKey) {
-    throw new JudgeUnavailableError('GEMINI_API_KEY missing')
-  }
-
-  const genAI = new GoogleGenerativeAI(apiKey)
-  // flash-latest çok yavaş / timeout; lite ~1s
-  const model = genAI.getGenerativeModel({
-    model: 'gemini-flash-lite-latest',
-    generationConfig: {
-      temperature: 0.9,
-      maxOutputTokens: 250,
-    },
-  })
-
+  const model = getModel()
   const primary = stripDataUrl(opts.imageBase64)
   const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = []
 
   parts.push({
-    text: `Sen Türkçe konuşan acımasız, muzip bir çizim jürisisin. Tatlı dil YASAK.
-"canım", "aşkım", "tatlım", "güzelim", "harikasın" gibi yumuşak hitaplar KULLANMA.
+    text: `${TONE}
 Hedef kavram: "${opts.prompt}".
 Çizime bak. Sadece tek satır JSON döndür, başka metin yazma:
 {"ai_guess":"...","score":0,"roast":"...","is_safe":true}
-ai_guess: çizimde gerçekten ne gördüğün (kısa, dürüst).
-score: 0-100, hedefe ne kadar benziyor.
-roast: en fazla 2 cümle. Skora göre ton:
-- 0-29: acımasız, alaycı, kötüleyen (ama hakaret/küfür yok)
-- 30-59: iğneleyici, muzip, "neredeyse ama değil"
-- 60-79: takdir + hafif iğne
-- 80-100: gönülsüz övgü / kıskanç jüri esprisi
+ai_guess: çizimde ne gördüğün (kısa, dürüst).
+score: 0-100, hedefe ne kadar benziyor (zorunlu 100 yok).
+roast: en fazla 2 cümle, komik ve kırıcı olmayan Türkçe.
 is_safe: uygunsuz içerik yoksa true.`,
   })
   parts.push({ inlineData: { mimeType: primary.mime, data: primary.data } })
 
-  const timeoutMs = opts.timeoutMs ?? 18_000
+  const timeoutMs = opts.timeoutMs ?? 22_000
+  const result = await withTimeout(
+    model.generateContent({ contents: [{ role: 'user', parts }] }),
+    timeoutMs,
+  )
+  return parseJudgement(result.response.text())
+}
 
-  const work = model.generateContent({ contents: [{ role: 'user', parts }] })
-  const raced = await Promise.race([
-    work
-      .then((r) => ({ ok: true as const, r }))
-      .catch((err: unknown) => {
-        throw err instanceof Error ? err : new JudgeUnavailableError(String(err))
-      }),
-    new Promise<{ ok: false }>((resolve) => setTimeout(() => resolve({ ok: false }), timeoutMs)),
-  ])
-
-  if (!('ok' in raced) || !raced.ok) {
-    throw new JudgeUnavailableError('Vision timeout or network error')
+export async function judgeGroupDrawings(opts: {
+  prompt: string
+  entries: Array<{ id: string; nickname: string; imageBase64: string }>
+  timeoutMs?: number
+}): Promise<GroupEntryJudgement[]> {
+  if (opts.entries.length === 0) return []
+  if (opts.entries.length === 1) {
+    const only = opts.entries[0]!
+    const one = await judgeDrawing({
+      prompt: opts.prompt,
+      imageBase64: only.imageBase64,
+      mode: 'duel',
+      timeoutMs: opts.timeoutMs,
+    })
+    return [
+      {
+        id: only.id,
+        score: one.score,
+        ai_guess: one.ai_guess,
+        roast: one.roast,
+        is_safe: one.is_safe,
+      },
+    ]
   }
 
-  return parseJudgement(raced.r.response.text())
+  const model = getModel()
+  const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = []
+
+  const roster = opts.entries.map((e, i) => `${i + 1}) id="${e.id}" rumuz="${e.nickname}"`).join('\n')
+  parts.push({
+    text: `${TONE}
+Bu bir grup turu. Hedef kavram: "${opts.prompt}".
+Aşağıda ${opts.entries.length} çizim var; sırayla görseller gelecek.
+Oyuncular:
+${roster}
+
+Tüm çizimleri BİRLİKTE karşılaştır. Birinin 100 alması zorunlu değil.
+Daha iyi benzeyen daha yüksek puan alsın; adil ve tutarlı ol.
+
+Sadece JSON döndür (başka metin yok):
+{"results":[{"id":"...","ai_guess":"...","score":0,"roast":"...","is_safe":true}]}
+Her oyuncu için bir sonuç; id alanları verilen id'lerle birebir aynı olsun.
+roast: en fazla 2 cümle, komik, kırıcı değil.`,
+  })
+
+  for (const entry of opts.entries) {
+    parts.push({ text: `Çizim id=${entry.id} (${entry.nickname}):` })
+    const img = stripDataUrl(entry.imageBase64)
+    parts.push({ inlineData: { mimeType: img.mime, data: img.data } })
+  }
+
+  // Grup daha uzun sürebilir
+  const timeoutMs = opts.timeoutMs ?? Math.min(45_000, 12_000 + opts.entries.length * 4_000)
+  const result = await withTimeout(
+    model.generateContent({ contents: [{ role: 'user', parts }] }),
+    timeoutMs,
+  )
+
+  const text = result.response.text()
+  const jsonMatch = text.match(/\{[\s\S]*\}/)
+  if (!jsonMatch) throw new JudgeUnavailableError('Invalid group JSON')
+
+  let parsed: { results?: Array<Partial<GroupEntryJudgement>> }
+  try {
+    parsed = JSON.parse(jsonMatch[0]) as typeof parsed
+  } catch {
+    throw new JudgeUnavailableError('Group JSON parse failed')
+  }
+
+  const rows = Array.isArray(parsed.results) ? parsed.results : []
+  const byId = new Map(rows.map((r) => [String(r.id ?? ''), r]))
+
+  return opts.entries.map((entry) => {
+    const row = byId.get(entry.id)
+    if (!row || row.score === undefined || !row.ai_guess || !row.roast) {
+      return {
+        id: entry.id,
+        score: 40,
+        ai_guess: 'Jüri net seçemedi',
+        roast: 'Kalabalıkta kayboldu ama fırça izi var; bir sonraki turda yakalarız.',
+        is_safe: true,
+      }
+    }
+    const score = Math.max(0, Math.min(100, Number(row.score)))
+    return {
+      id: entry.id,
+      score: Number.isFinite(score) ? score : 40,
+      ai_guess: String(row.ai_guess).slice(0, 120),
+      roast: String(row.roast).slice(0, 280),
+      is_safe: row.is_safe !== false,
+    }
+  })
 }

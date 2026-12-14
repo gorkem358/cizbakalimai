@@ -1,5 +1,10 @@
 import promptsData from '../data/prompts.json'
 
+/**
+ * Kelime havuzu:
+ * - Alfabetik eşya isimleri (alfabetik.net.tr)
+ * - Google Quick, Draw! + önceki kısa çizilebilir kelimeler
+ */
 export type Difficulty = keyof typeof promptsData
 
 const BAD_PROMPT_PREFIX =
@@ -27,4 +32,11 @@ export function difficultyLabel(difficulty: Difficulty): string {
     case 'hard':
       return 'Zor'
   }
+}
+
+export function promptStats(): Record<Difficulty, number> & { total: number } {
+  const easy = promptsData.easy.length
+  const medium = promptsData.medium.length
+  const hard = promptsData.hard.length
+  return { easy, medium, hard, total: easy + medium + hard }
 }

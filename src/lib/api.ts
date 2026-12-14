@@ -70,6 +70,48 @@ export async function evaluateDrawing(payload: EvaluateRequest): Promise<Evaluat
   }
 }
 
+export type GroupJudgeEntry = {
+  id: string
+  nickname: string
+  imageBase64: string
+}
+
+export type GroupJudgeResult = EvaluateResponse & { id: string }
+
+export async function evaluateGroupDrawings(payload: {
+  prompt: string
+  entries: GroupJudgeEntry[]
+}): Promise<{ ok: true; results: GroupJudgeResult[] } | { ok: false; message: string }> {
+  const controller = new AbortController()
+  const timer = window.setTimeout(() => controller.abort(), VISION_TIMEOUT_MS + 25_000)
+
+  try {
+    const res = await fetch('/api/evaluate-group', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    })
+
+    if (res.status === 429) {
+      return { ok: false, message: 'Jüri çok yoğun — biraz sonra tekrar deneriz.' }
+    }
+    if (!res.ok) {
+      return { ok: false, message: pickServerAwayLine() }
+    }
+
+    const data = (await res.json()) as { results?: GroupJudgeResult[] }
+    if (!Array.isArray(data.results) || data.results.length === 0) {
+      return { ok: false, message: pickServerAwayLine() }
+    }
+    return { ok: true, results: data.results }
+  } catch {
+    return { ok: false, message: pickServerAwayLine() }
+  } finally {
+    window.clearTimeout(timer)
+  }
+}
+
 export async function publishToGallery(
   payload: PublishGalleryRequest,
 ): Promise<{ id: string } | { error: string }> {

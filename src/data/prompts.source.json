@@ -1,13 +1,17 @@
 {
   "sources": [
     {
-      "name": "Google Quick, Draw! categories",
-      "url": "https://github.com/googlecreativelab/quickdraw-dataset/blob/master/categories.txt",
-      "license": "CC BY 4.0"
+      "name": "Alfabetik eşya isimleri",
+      "url": "https://alfabetik.net.tr/alfabetik-liste/a-dan-z-ye-esya-isimleri-alfabetik-esya-isimleri.html"
     },
     {
-      "name": "Önceki yerel Türkçe havuz (filtrelenmiş birleşim)",
-      "note": "Quick Draw tarzına uyan, 10 sn’de çizilebilir kısa somut kelimeler korundu"
+      "name": "Google Quick Draw + önceki havuz (kısa çizilebilirler)"
     }
-  ]
+  ],
+  "counts": {
+    "easy": 396,
+    "medium": 274,
+    "hard": 213
+  },
+  "total": 883
 }

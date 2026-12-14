@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { DrawingCanvas } from './DrawingCanvas'
+import { JudgeWaiting } from './JudgeWaiting'
 import { ServerAway } from './ServerAway'
 import { pickRandomPrompt } from '../lib/prompts'
 import {
@@ -12,8 +13,7 @@ import {
   type DrawDurationMs,
 } from '../lib/constants'
 import { exportCanvasToJpegBase64, isEffectivelyEmpty } from '../lib/canvasExport'
-import { emptyDrawingResult, publishToGallery } from '../lib/api'
-import { evaluateDrawingWithRetry } from '../lib/judgeRetry'
+import { emptyDrawingResult, evaluateGroupDrawings, publishToGallery } from '../lib/api'
 import { getSupabase, isSupabaseConfigured } from '../lib/supabase'
 import {
   buildGroupRecapPng,
@@ -25,7 +25,7 @@ import {
 } from '../lib/storyCard'
 import type { EvaluateResponse } from '../lib/types'
 
-type RoomStatus = 'lobby' | 'countdown' | 'drawing' | 'reveal' | 'done'
+type RoomStatus = 'lobby' | 'countdown' | 'drawing' | 'judging' | 'reveal' | 'done'
 
 type PlayerInfo = {
   playerId: string
@@ -49,6 +49,7 @@ type Submission = {
   playerId: string
   nickname: string
   imageBase64: string
+  isEmpty?: boolean
   result?: EvaluateResponse
   error?: string
 }
@@ -191,6 +192,7 @@ export function DuelRoom() {
   const [shareMsg, setShareMsg] = useState<string | null>(null)
   const [galleryMsg, setGalleryMsg] = useState<string | null>(null)
   const [judgeToast, setJudgeToast] = useState<string | null>(null)
+  const [showMyDrawing, setShowMyDrawing] = useState(false)
   const [groupCardUrl, setGroupCardUrl] = useState<string | null>(null)
   const [groupCardBlob, setGroupCardBlob] = useState<Blob | null>(null)
   const groupCardBlobRef = useRef<Blob | null>(null)
@@ -213,7 +215,8 @@ export function DuelRoom() {
   const durationRef = useRef(durationMs)
   const submissionsRef = useRef(submissions)
   const playersRef = useRef(players)
-  const evaluatingRef = useRef(false)
+  const submittedRef = useRef(false)
+  const groupJudgeStartedRef = useRef(false)
 
   useEffect(() => {
     statusRef.current = status
@@ -292,17 +295,27 @@ export function DuelRoom() {
           groupCardBlobRef.current = null
           setShareMsg(null)
           setGalleryMsg(null)
+          setJudgeToast(null)
+          setShowMyDrawing(false)
           setLocked(false)
-          evaluatingRef.current = false
+          submittedRef.current = false
+          groupJudgeStartedRef.current = false
         }
         if (room.status === 'countdown' && room.countdownAt) {
           setCountdown(Math.max(1, Math.ceil((room.countdownAt - Date.now()) / 1000)))
         }
         if (room.status === 'drawing') {
           setLocked(false)
+          submittedRef.current = false
+          groupJudgeStartedRef.current = false
+        }
+        if (room.status === 'judging') {
+          setJudgeToast('Jüri tüm çizimleri yan yana inceliyor…')
+          setShowMyDrawing(false)
         }
         if (room.status === 'reveal') {
           setRevealIndex(0)
+          setJudgeToast(null)
         }
       })
       .on('broadcast', { event: 'submission' }, ({ payload }) => {
@@ -313,6 +326,34 @@ export function DuelRoom() {
           }
           return [...prev, sub]
         })
+      })
+      .on('broadcast', { event: 'judgements' }, ({ payload }) => {
+        const data = payload as {
+          results: Array<EvaluateResponse & { id: string; error?: string }>
+        }
+        setSubmissions((prev) =>
+          prev.map((s) => {
+            const row = data.results.find((r) => r.id === s.playerId)
+            if (!row) return s
+            if (row.error) {
+              return { ...s, error: row.error, result: undefined }
+            }
+            return {
+              ...s,
+              error: undefined,
+              result: {
+                score: row.score,
+                ai_guess: row.ai_guess,
+                roast: row.roast,
+                is_safe: row.is_safe,
+                evaluation_token: row.evaluation_token,
+              },
+            }
+          }),
+        )
+        setJudgeToast(null)
+        setStatus('reveal')
+        setRevealIndex(0)
       })
       .on('broadcast', { event: 'reveal' }, ({ payload }) => {
         const data = payload as { index: number; done?: boolean }
@@ -370,30 +411,129 @@ export function DuelRoom() {
     return () => window.clearTimeout(t)
   }, [status, countdown, isHost, playerId])
 
-  // Host: everyone submitted → reveal
+  // Host: herkes teslim → tek grup jürisi
   useEffect(() => {
     if (!isHost || status !== 'drawing') return
     const expected = playersRef.current.length
     if (expected < 2) return
     if (submissions.length < expected) return
+
     void channelRef.current?.send({
       type: 'broadcast',
       event: 'room',
       payload: {
-        status: 'reveal',
+        status: 'judging',
         prompt: promptRef.current,
         hostId: playerId,
         durationMs: durationRef.current,
       } satisfies RoomBroadcast,
     })
-    void channelRef.current?.send({
-      type: 'broadcast',
-      event: 'reveal',
-      payload: { index: 0 },
-    })
-    setStatus('reveal')
-    setRevealIndex(0)
+    setStatus('judging')
+    setJudgeToast('Jüri tüm çizimleri yan yana inceliyor…')
   }, [submissions, isHost, status, playerId])
+
+  useEffect(() => {
+    if (!isHost || status !== 'judging') return
+    if (groupJudgeStartedRef.current) return
+    if (submissions.length === 0) return
+    groupJudgeStartedRef.current = true
+
+    void (async () => {
+      const promptText = promptRef.current
+      const snapshot = [...submissionsRef.current]
+
+      const empties = snapshot.filter((s) => s.isEmpty)
+      const toJudge = snapshot.filter((s) => !s.isEmpty)
+
+      const merged: Array<EvaluateResponse & { id: string; error?: string }> = empties.map((s) => ({
+        id: s.playerId,
+        ...emptyDrawingResult(promptText),
+      }))
+
+      let lastError: string | null = null
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        if (attempt > 0) {
+          setJudgeToast(
+            attempt === 1
+              ? 'Jüri kahve almaya gitmiş, peşinden gidiyorum…'
+              : 'Yorumu kapıda yakalıyorum, az bekle…',
+          )
+          await new Promise((r) => window.setTimeout(r, 900 + attempt * 500))
+        }
+
+        if (toJudge.length === 0) break
+
+        setJudgeToast(
+          `Jüri ${toJudge.length} çizimi birlikte puanlıyor (${attempt + 1}/3)…`,
+        )
+        const outcome = await evaluateGroupDrawings({
+          prompt: promptText,
+          entries: toJudge.map((s) => ({
+            id: s.playerId,
+            nickname: s.nickname,
+            imageBase64: s.imageBase64,
+          })),
+        })
+
+        if (outcome.ok) {
+          for (const row of outcome.results) {
+            merged.push(row)
+          }
+          lastError = null
+          break
+        }
+        lastError = outcome.message
+      }
+
+      if (lastError && toJudge.length > 0) {
+        for (const s of toJudge) {
+          merged.push({
+            id: s.playerId,
+            score: 0,
+            ai_guess: 'Jüri yetişemedi',
+            roast: 'Bağlantı araya girdi; bir sonraki turda yakalarız.',
+            is_safe: true,
+            evaluation_token: '',
+            error: lastError,
+          })
+        }
+      }
+
+      setSubmissions((prev) =>
+        prev.map((s) => {
+          const row = merged.find((r) => r.id === s.playerId)
+          if (!row) return s
+          if (row.error) return { ...s, error: row.error, result: undefined }
+          return {
+            ...s,
+            error: undefined,
+            result: {
+              score: row.score,
+              ai_guess: row.ai_guess,
+              roast: row.roast,
+              is_safe: row.is_safe,
+              evaluation_token: row.evaluation_token,
+            },
+          }
+        }),
+      )
+
+      await channelRef.current?.send({
+        type: 'broadcast',
+        event: 'judgements',
+        payload: { results: merged },
+      })
+
+      setJudgeToast(null)
+      setStatus('reveal')
+      setRevealIndex(0)
+      await channelRef.current?.send({
+        type: 'broadcast',
+        event: 'reveal',
+        payload: { index: 0 },
+      })
+    })()
+  }, [isHost, status, submissions.length, playerId])
 
   const broadcastReveal = useCallback((index: number, done = false) => {
     setRevealIndex(index)
@@ -449,8 +589,11 @@ export function DuelRoom() {
     groupCardBlobRef.current = null
     setShareMsg(null)
     setGalleryMsg(null)
+    setJudgeToast(null)
+    setShowMyDrawing(false)
     setLocked(false)
-    evaluatingRef.current = false
+    submittedRef.current = false
+    groupJudgeStartedRef.current = false
     const nextPrompt = pickRandomPrompt().text
     const countdownAt = Date.now() + 3000
     setPrompt(nextPrompt)
@@ -471,41 +614,16 @@ export function DuelRoom() {
 
   const finishMine = useCallback(
     async (canvas: HTMLCanvasElement) => {
-      if (evaluatingRef.current) return
-      evaluatingRef.current = true
+      if (submittedRef.current) return
+      submittedRef.current = true
       setLocked(true)
-      setJudgeToast(null)
 
-      const nick = nickname
       const imageBase64 = exportCanvasToJpegBase64(canvas)
-      let result: EvaluateResponse | undefined
-      let error: string | undefined
-
-      if (isEffectivelyEmpty(canvas)) {
-        result = emptyDrawingResult(promptRef.current)
-      } else {
-        const outcome = await evaluateDrawingWithRetry(
-          {
-            imageBase64,
-            prompt: promptRef.current,
-            mode: 'duel',
-          },
-          (msg) => setJudgeToast(msg),
-        )
-        setJudgeToast(null)
-        if (outcome.ok) {
-          result = outcome.data
-        } else {
-          error = outcome.message
-        }
-      }
-
       const submission: Submission = {
         playerId,
-        nickname: nick,
+        nickname,
         imageBase64,
-        result,
-        error,
+        isEmpty: isEffectivelyEmpty(canvas),
       }
 
       setSubmissions((prev) => {
@@ -520,8 +638,6 @@ export function DuelRoom() {
         event: 'submission',
         payload: submission,
       })
-
-      evaluatingRef.current = false
     },
     [nickname, playerId],
   )
@@ -662,6 +778,7 @@ export function DuelRoom() {
   }
 
   const currentReveal = orderedSubmissions[revealIndex]
+  const mySubmission = submissions.find((s) => s.playerId === playerId)
   const isDrawingFocus = status === 'drawing' || status === 'countdown'
 
   return (
@@ -765,11 +882,21 @@ export function DuelRoom() {
             hint={`Sayaç otomatik · ${durationSec} sn · geri al yok`}
             onTimeUp={(c) => void finishMine(c)}
           />
-          {judgeToast && <p className="judge-toast judge-toast--overlay">{judgeToast}</p>}
           <p className="muted draw-submit-meta">
             Teslim: {submissions.length}/{players.length || '?'}
           </p>
         </>
+      )}
+
+      {status === 'judging' && (
+        <JudgeWaiting
+          title="Jüri yorumluyor"
+          toast={judgeToast}
+          progressLabel={`Konu: ${prompt} · ${submissions.length}/${players.length || submissions.length} çizim`}
+          drawingDataUrl={mySubmission?.imageBase64 ?? null}
+          showDrawing={showMyDrawing}
+          onToggleDrawing={() => setShowMyDrawing((v) => !v)}
+        />
       )}
 
       {status === 'reveal' && currentReveal && (

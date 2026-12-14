@@ -848,6 +848,25 @@
   margin-top: 1.5rem;
 }
 
+.judge-wait-panel {
+  margin-top: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.judge-progress {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.result-preview--wait {
+  margin-top: 0.35rem;
+}
+
 .judge-toast {
   margin: 0.75rem 0 0;
   padding: 0.65rem 0.9rem;

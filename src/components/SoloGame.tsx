@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react'
 import { DrawingCanvas } from './DrawingCanvas'
 import { ResultCardGenerator } from './ResultCardGenerator'
+import { JudgeWaiting } from './JudgeWaiting'
 import { ServerAway } from './ServerAway'
 import { pickRandomPrompt, difficultyLabel, type Difficulty } from '../lib/prompts'
 import { exportCanvasToJpegBase64, isEffectivelyEmpty } from '../lib/canvasExport'
@@ -17,6 +18,7 @@ export function SoloGame() {
   const [result, setResult] = useState<EvaluateResponse | null>(null)
   const [awayMsg, setAwayMsg] = useState<string | null>(null)
   const [toast, setToast] = useState<string | null>(null)
+  const [showDrawing, setShowDrawing] = useState(false)
 
   const reset = () => {
     setPicked(pickRandomPrompt())
@@ -26,6 +28,7 @@ export function SoloGame() {
     setResult(null)
     setAwayMsg(null)
     setToast(null)
+    setShowDrawing(false)
     setSeed((s) => s + 1)
   }
 
@@ -35,17 +38,16 @@ export function SoloGame() {
       setPhase('evaluating')
       setAwayMsg(null)
       setToast(null)
-
-      if (isEffectivelyEmpty(canvas)) {
-        const empty = emptyDrawingResult(picked.text)
-        setDrawingUrl(exportCanvasToJpegBase64(canvas))
-        setResult(empty)
-        setPhase('result')
-        return
-      }
+      setShowDrawing(false)
 
       const imageBase64 = exportCanvasToJpegBase64(canvas)
       setDrawingUrl(imageBase64)
+
+      if (isEffectivelyEmpty(canvas)) {
+        setResult(emptyDrawingResult(picked.text))
+        setPhase('result')
+        return
+      }
 
       const outcome = await evaluateDrawingWithRetry(
         {
@@ -83,12 +85,14 @@ export function SoloGame() {
       )}
 
       {phase === 'evaluating' && (
-        <div className="judge-wait" aria-live="polite">
-          <p className="thinking">
-            Jüri senin çizimini yorumluyor<span className="dots">...</span>
-          </p>
-          {toast && <p className="judge-toast">{toast}</p>}
-        </div>
+        <JudgeWaiting
+          title="Jüri yorumluyor"
+          toast={toast}
+          progressLabel={`Konu: ${picked.text}`}
+          drawingDataUrl={drawingUrl}
+          showDrawing={showDrawing}
+          onToggleDrawing={() => setShowDrawing((v) => !v)}
+        />
       )}
 
       {phase === 'result' && awayMsg && <ServerAway message={awayMsg} onRetry={reset} />}
