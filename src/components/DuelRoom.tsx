@@ -578,7 +578,7 @@ export function DuelRoom() {
       setShareMsg('Kart indirildi.')
       return
     }
-    const outcome = await shareDrawingImage(blob, '', target)
+    const outcome = await shareDrawingImage(blob)
     if (outcome === 'cancelled') {
       setShareMsg(null)
       return

@@ -1,12 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { EvaluateResponse } from '../lib/types'
-import {
-  buildShareCaption,
-  buildStoryCardPng,
-  downloadBlob,
-  shareDrawingImage,
-  type ImageShareTarget,
-} from '../lib/storyCard'
+import { buildStoryCardPng, downloadBlob, shareDrawingImage } from '../lib/storyCard'
 import { publishToGallery } from '../lib/api'
 
 interface ResultCardGeneratorProps {
@@ -167,12 +161,6 @@ export function ResultCardGenerator({
     return blob
   }
 
-  const shareCaption = buildShareCaption({
-    prompt,
-    score: result.score,
-    aiGuess: result.ai_guess,
-  })
-
   const withBusy = async (fn: () => Promise<void>) => {
     setShareBusy(true)
     setStatusMsg(null)
@@ -191,12 +179,11 @@ export function ResultCardGenerator({
       setStatusMsg('Story kartı indirildi. Instagram Story’ye ekleyebilirsin.')
     })
 
-  const shareTo = (target: ImageShareTarget) => {
-    // Önce cache’lenen blob — await user-gesture’ı bozmasın
+  const handleShare = () => {
     const ready = storyBlob
     void withBusy(async () => {
       const blob = ready ?? (await ensureBlob())
-      const outcome = await shareDrawingImage(blob, shareCaption, target)
+      const outcome = await shareDrawingImage(blob)
       if (outcome === 'cancelled') {
         setStatusMsg(null)
         return
@@ -208,8 +195,6 @@ export function ResultCardGenerator({
       setStatusMsg('Bu cihazda görsel paylaşım yok. Kart indirildi; WhatsApp’ta + ile ekle.')
     })
   }
-
-  const handleShare = () => shareTo('native')
 
   const handlePublish = async () => {
     if (!result.evaluation_token) {

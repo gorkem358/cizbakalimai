@@ -307,7 +307,7 @@ async function toJpegShareFile(blob: Blob): Promise<File> {
  * Sadece görsel dosyası paylaşır — text/title/url YOK.
  * (iOS WhatsApp text+file’da görseli atıp link/metin gönderebiliyor.)
  */
-export async function nativeShareStory(blob: Blob, _caption = ''): Promise<boolean> {
+export async function nativeShareStory(blob: Blob): Promise<boolean> {
   if (typeof navigator === 'undefined' || typeof navigator.share !== 'function') {
     return false
   }
@@ -337,8 +337,6 @@ export type ImageShareTarget = 'wa' | 'x' | 'ig' | 'native'
  */
 export async function shareDrawingImage(
   blob: Blob,
-  _caption: string,
-  _target: ImageShareTarget,
 ): Promise<'shared' | 'downloaded-fallback' | 'cancelled'> {
   try {
     const shared = await nativeShareStory(blob)
