@@ -1,0 +1,22 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+  functions = "netlify/functions"
+
+# framework=vite: 8888 → Vite (5173) proxy. SPA catch-all burada OLMAZ (dev'i bozar).
+# Production SPA: public/_redirects → dist/_redirects
+[dev]
+  framework = "vite"
+  command = "npm run dev -- --host 127.0.0.1 --port 5173 --strictPort"
+  targetPort = 5173
+  port = 8888
+  autoLaunch = false
+
+[functions]
+  node_bundler = "esbuild"
+  directory = "netlify/functions"
+
+[[redirects]]
+  from = "/api/*"
+  to = "/.netlify/functions/:splat"
+  status = 200

@@ -1,0 +1,240 @@
+import { STORY_HEIGHT, STORY_WIDTH } from './constants'
+
+export interface StoryCardInput {
+  prompt: string
+  score: number
+  aiGuess: string
+  roast: string
+  drawingDataUrl: string
+}
+
+function wrapText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  maxWidth: number,
+  lineHeight: number,
+  maxLines: number,
+): number {
+  const words = text.split(/\s+/)
+  let line = ''
+  let lineCount = 0
+  let cursorY = y
+
+  for (const word of words) {
+    const test = line ? `${line} ${word}` : word
+    if (ctx.measureText(test).width > maxWidth && line) {
+      ctx.fillText(line, x, cursorY)
+      line = word
+      cursorY += lineHeight
+      lineCount += 1
+      if (lineCount >= maxLines - 1) {
+        break
+      }
+    } else {
+      line = test
+    }
+  }
+
+  if (lineCount < maxLines && line) {
+    ctx.fillText(line, x, cursorY)
+    cursorY += lineHeight
+  }
+
+  return cursorY
+}
+
+export async function buildStoryCardPng(input: StoryCardInput): Promise<Blob> {
+  const canvas = document.createElement('canvas')
+  canvas.width = STORY_WIDTH
+  canvas.height = STORY_HEIGHT
+  const ctx = canvas.getContext('2d')
+  if (!ctx) {
+    throw new Error('2d context unavailable')
+  }
+
+  const gradient = ctx.createLinearGradient(0, 0, STORY_WIDTH, STORY_HEIGHT)
+  gradient.addColorStop(0, '#FFF3A8')
+  gradient.addColorStop(0.45, '#FFD36E')
+  gradient.addColorStop(1, '#FF9F6B')
+  ctx.fillStyle = gradient
+  ctx.fillRect(0, 0, STORY_WIDTH, STORY_HEIGHT)
+
+  ctx.strokeStyle = '#1C1208'
+  ctx.lineWidth = 16
+  ctx.strokeRect(40, 40, STORY_WIDTH - 80, STORY_HEIGHT - 80)
+
+  ctx.fillStyle = '#1C1208'
+  ctx.font = '700 78px Fredoka, sans-serif'
+  ctx.textAlign = 'center'
+  ctx.fillText('ÇizBakalım AI', STORY_WIDTH / 2, 180)
+
+  ctx.font = '600 44px Fredoka, sans-serif'
+  ctx.fillStyle = '#FF3B5C'
+  wrapText(ctx, input.prompt, STORY_WIDTH / 2, 270, STORY_WIDTH - 160, 54, 3)
+
+  const img = new Image()
+  img.crossOrigin = 'anonymous'
+  await new Promise<void>((resolve, reject) => {
+    img.onload = () => resolve()
+    img.onerror = () => reject(new Error('drawing load failed'))
+    img.src = input.drawingDataUrl
+  })
+
+  const frameX = 120
+  const frameY = 420
+  const frameW = STORY_WIDTH - 240
+  const frameH = 900
+  ctx.fillStyle = '#FFFDF5'
+  ctx.fillRect(frameX - 20, frameY - 20, frameW + 40, frameH + 40)
+  ctx.strokeStyle = '#1C1208'
+  ctx.lineWidth = 10
+  ctx.strokeRect(frameX - 20, frameY - 20, frameW + 40, frameH + 40)
+  ctx.drawImage(img, frameX, frameY, frameW, frameH)
+
+  ctx.fillStyle = '#FF3B5C'
+  ctx.beginPath()
+  ctx.arc(STORY_WIDTH / 2, 1450, 96, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.strokeStyle = '#1C1208'
+  ctx.lineWidth = 8
+  ctx.stroke()
+  ctx.fillStyle = '#FFFFFF'
+  ctx.font = '700 68px Fredoka, sans-serif'
+  ctx.fillText(String(input.score), STORY_WIDTH / 2, 1468)
+  ctx.font = '700 28px Nunito, sans-serif'
+  ctx.fillText('/ 100', STORY_WIDTH / 2, 1515)
+
+  ctx.fillStyle = '#1C1208'
+  ctx.font = '700 36px Fredoka, sans-serif'
+  ctx.fillText(`AI: ${input.aiGuess}`, STORY_WIDTH / 2, 1610)
+  ctx.font = '700 32px Nunito, sans-serif'
+  wrapText(ctx, input.roast, STORY_WIDTH / 2, 1685, STORY_WIDTH - 160, 42, 4)
+
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (!blob) {
+        reject(new Error('png export failed'))
+        return
+      }
+      resolve(blob)
+    }, 'image/png')
+  })
+}
+
+export function downloadBlob(blob: Blob, filename = 'cizbakalim-story.png'): void {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+export function buildShareText(input: Pick<StoryCardInput, 'prompt' | 'score' | 'aiGuess'>): string {
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://cizbakalim.app'
+  return `ÇizBakalım AI — "${input.prompt}" için ${input.score}/100\nAI dedi ki: ${input.aiGuess}\n${origin}`
+}
+
+export function openWhatsAppShare(text: string): void {
+  window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer')
+}
+
+export function openXShare(text: string): void {
+  window.open(`https://x.com/intent/post?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer')
+}
+
+export interface GroupRecapEntry {
+  nickname: string
+  score: number
+  imageDataUrl: string
+  roast?: string
+}
+
+export async function buildGroupRecapPng(
+  prompt: string,
+  entries: GroupRecapEntry[],
+): Promise<Blob> {
+  const sorted = [...entries].sort((a, b) => b.score - a.score)
+  const cols = sorted.length <= 2 ? sorted.length : Math.min(3, sorted.length)
+  const rows = Math.ceil(sorted.length / cols)
+  const cell = 420
+  const pad = 28
+  const headerH = 220
+  const width = cols * cell + pad * 2
+  const height = headerH + rows * (cell + 90) + pad
+
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('2d context unavailable')
+
+  const g = ctx.createLinearGradient(0, 0, width, height)
+  g.addColorStop(0, '#FFF3A8')
+  g.addColorStop(0.5, '#FFB347')
+  g.addColorStop(1, '#7EC8FF')
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, width, height)
+
+  ctx.strokeStyle = '#1C1208'
+  ctx.lineWidth = 10
+  ctx.strokeRect(16, 16, width - 32, height - 32)
+
+  ctx.fillStyle = '#1C1208'
+  ctx.font = '700 54px Fredoka, sans-serif'
+  ctx.textAlign = 'center'
+  ctx.fillText('ÇizBakalım AI · Grup', width / 2, 90)
+  ctx.fillStyle = '#FF3B5C'
+  ctx.font = '700 36px Fredoka, sans-serif'
+  ctx.fillText(prompt, width / 2, 150)
+
+  for (let i = 0; i < sorted.length; i += 1) {
+    const entry = sorted[i]!
+    const col = i % cols
+    const row = Math.floor(i / cols)
+    const x = pad + col * cell
+    const y = headerH + row * (cell + 90)
+
+    const img = new Image()
+    img.crossOrigin = 'anonymous'
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve()
+      img.onerror = () => reject(new Error('img'))
+      img.src = entry.imageDataUrl
+    })
+
+    ctx.fillStyle = '#FFFDF5'
+    ctx.fillRect(x, y, cell - 16, cell - 16)
+    ctx.strokeStyle = '#1C1208'
+    ctx.lineWidth = 5
+    ctx.strokeRect(x, y, cell - 16, cell - 16)
+    ctx.drawImage(img, x + 8, y + 8, cell - 32, cell - 32)
+
+    ctx.fillStyle = '#1C1208'
+    ctx.font = '700 26px Fredoka, sans-serif'
+    ctx.textAlign = 'left'
+    ctx.fillText(`${entry.nickname} · ${entry.score}`, x + 4, y + cell + 20)
+  }
+
+  return new Promise((resolve, reject) => {
+    canvas.toBlob((blob) => {
+      if (!blob) reject(new Error('png failed'))
+      else resolve(blob)
+    }, 'image/png')
+  })
+}
+
+export async function nativeShareStory(blob: Blob, text: string): Promise<boolean> {
+  const file = new File([blob], 'cizbakalim-story.png', { type: 'image/png' })
+  if (!navigator.canShare?.({ files: [file] })) {
+    return false
+  }
+  await navigator.share({
+    files: [file],
+    title: 'ÇizBakalım AI',
+    text,
+  })
+  return true
+}

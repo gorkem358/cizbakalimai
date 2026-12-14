@@ -1,0 +1,70 @@
+:root {
+  --bg-0: #ffe566;
+  --bg-1: #ff7a59;
+  --bg-2: #5ec8ff;
+  --ink: #1a0f08;
+  --muted: #6b4a36;
+  --accent: #ff2d55;
+  --accent-2: #2f9bff;
+  --yellow: #ffe14a;
+  --lime: #b8f25a;
+  --sky: #6ec8ff;
+  --pink: #ff8fd6;
+  --panel: #fffdf2;
+  --stroke: #1a0f08;
+  --shadow: #1a0f08;
+  --radius: 28px;
+  --font-display: 'Baloo 2', 'Fredoka', system-ui, sans-serif;
+  --font-body: 'Sniglet', 'Fredoka', system-ui, sans-serif;
+  color: var(--ink);
+  background-color: var(--bg-0);
+  background-image:
+    radial-gradient(circle at 8% 12%, #fff 0 14px, transparent 15px),
+    radial-gradient(circle at 18% 28%, rgba(255, 45, 85, 0.35) 0 22px, transparent 23px),
+    radial-gradient(circle at 86% 10%, rgba(110, 200, 255, 0.55) 0 48px, transparent 49px),
+    radial-gradient(circle at 92% 42%, rgba(184, 242, 90, 0.5) 0 36px, transparent 37px),
+    radial-gradient(circle at 12% 78%, rgba(255, 143, 214, 0.45) 0 44px, transparent 45px),
+    radial-gradient(circle at 70% 88%, rgba(255, 225, 74, 0.65) 0 60px, transparent 61px),
+    repeating-linear-gradient(
+      45deg,
+      transparent 0 22px,
+      rgba(26, 15, 8, 0.035) 22px 24px
+    ),
+    linear-gradient(155deg, #ffe566 0%, #ffb347 38%, #ff7a59 72%, #6ec8ff 100%);
+  background-attachment: fixed;
+  font-family: var(--font-body);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+}
+
+body {
+  margin: 0;
+}
+
+button,
+a {
+  font: inherit;
+}
+
+img {
+  max-width: 100%;
+  display: block;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.9em;
+}

@@ -1,0 +1,277 @@
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import {
+  BRUSH_SIZES,
+  COLORS,
+  DRAW_DURATION_MS,
+  type BrushColor,
+  type BrushSizeKey,
+} from '../lib/constants'
+
+interface DrawingCanvasProps {
+  locked?: boolean
+  onFirstStroke?: () => void
+  onTimeUp?: (canvas: HTMLCanvasElement) => void
+  autoStartTimer?: boolean
+  durationMs?: number
+  promptText?: string
+  difficultyLabel?: string
+  hint?: string
+}
+
+export function DrawingCanvas({
+  locked = false,
+  onFirstStroke,
+  onTimeUp,
+  autoStartTimer = false,
+  durationMs = DRAW_DURATION_MS,
+  promptText,
+  difficultyLabel,
+  hint = 'İlk dokunuşta sayaç başlar · 10 sn · geri al yok',
+}: DrawingCanvasProps) {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const shellRef = useRef<HTMLDivElement>(null)
+  const drawingRef = useRef(false)
+  const startedRef = useRef(false)
+  const colorRef = useRef<BrushColor>('black')
+  const sizeRef = useRef<BrushSizeKey>('thick')
+  const [color, setColor] = useState<BrushColor>('black')
+  const [size, setSize] = useState<BrushSizeKey>('thick')
+  const [remainingMs, setRemainingMs] = useState(durationMs)
+  const [timerRunning, setTimerRunning] = useState(autoStartTimer)
+  const onTimeUpRef = useRef(onTimeUp)
+  const onFirstStrokeRef = useRef(onFirstStroke)
+
+  useEffect(() => {
+    onTimeUpRef.current = onTimeUp
+    onFirstStrokeRef.current = onFirstStroke
+  }, [onTimeUp, onFirstStroke])
+
+  useEffect(() => {
+    colorRef.current = color
+  }, [color])
+
+  useEffect(() => {
+    sizeRef.current = size
+  }, [size])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    const shell = shellRef.current
+    if (!canvas || !shell) return
+
+    const resize = () => {
+      const rect = shell.getBoundingClientRect()
+      const dpr = Math.min(window.devicePixelRatio || 1, 2)
+      const cssW = Math.max(Math.floor(rect.width), 280)
+      const cssH = Math.max(Math.floor(rect.height), 280)
+      const prev = canvas.toDataURL()
+      canvas.width = Math.floor(cssW * dpr)
+      canvas.height = Math.floor(cssH * dpr)
+      canvas.style.width = `${cssW}px`
+      canvas.style.height = `${cssH}px`
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+      ctx.fillStyle = '#FFFFFF'
+      ctx.fillRect(0, 0, cssW, cssH)
+
+      const img = new Image()
+      img.onload = () => {
+        ctx.drawImage(img, 0, 0, cssW, cssH)
+      }
+      img.src = prev
+    }
+
+    resize()
+    const ro = new ResizeObserver(resize)
+    ro.observe(shell)
+    window.addEventListener('resize', resize)
+    return () => {
+      ro.disconnect()
+      window.removeEventListener('resize', resize)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!timerRunning || locked) return
+
+    const startedAt = performance.now()
+    let frame = 0
+
+    const tick = (now: number) => {
+      const elapsed = now - startedAt
+      const left = Math.max(durationMs - elapsed, 0)
+      setRemainingMs(left)
+      if (left <= 0) {
+        setTimerRunning(false)
+        const canvas = canvasRef.current
+        if (canvas) {
+          onTimeUpRef.current?.(canvas)
+        }
+        return
+      }
+      frame = requestAnimationFrame(tick)
+    }
+
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [timerRunning, locked, durationMs])
+
+  const startTimerOnce = () => {
+    if (startedRef.current || locked) return
+    startedRef.current = true
+    setTimerRunning(true)
+    onFirstStrokeRef.current?.()
+  }
+
+  const pointerPos = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current!
+    const rect = canvas.getBoundingClientRect()
+    return {
+      x: e.clientX - rect.left,
+      y: e.clientY - rect.top,
+    }
+  }
+
+  const onPointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (locked) return
+    const canvas = canvasRef.current
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx) return
+
+    startTimerOnce()
+    drawingRef.current = true
+    canvas.setPointerCapture(e.pointerId)
+    const { x, y } = pointerPos(e)
+    ctx.beginPath()
+    ctx.moveTo(x, y)
+    paintDot(ctx, x, y)
+  }
+
+  const paintDot = (ctx: CanvasRenderingContext2D, x: number, y: number) => {
+    const brush = colorRef.current
+    const radius = BRUSH_SIZES[sizeRef.current] / 2
+    if (brush === 'eraser') {
+      ctx.fillStyle = '#FFFFFF'
+    } else {
+      ctx.fillStyle = COLORS[brush]
+    }
+    ctx.beginPath()
+    ctx.arc(x, y, radius, 0, Math.PI * 2)
+    ctx.fill()
+  }
+
+  const onPointerMove = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    if (!drawingRef.current || locked) return
+    const canvas = canvasRef.current
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx) return
+
+    const { x, y } = pointerPos(e)
+    const brush = colorRef.current
+    ctx.lineWidth = BRUSH_SIZES[sizeRef.current]
+    if (brush === 'eraser') {
+      ctx.strokeStyle = '#FFFFFF'
+    } else {
+      ctx.strokeStyle = COLORS[brush]
+    }
+    ctx.lineTo(x, y)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(x, y)
+  }
+
+  const onPointerUp = (e: ReactPointerEvent<HTMLCanvasElement>) => {
+    drawingRef.current = false
+    canvasRef.current?.releasePointerCapture(e.pointerId)
+  }
+
+  const clearAll = () => {
+    if (locked) return
+    const canvas = canvasRef.current
+    const ctx = canvas?.getContext('2d')
+    if (!canvas || !ctx) return
+    const rect = canvas.getBoundingClientRect()
+    ctx.fillStyle = '#FFFFFF'
+    ctx.fillRect(0, 0, rect.width, rect.height)
+  }
+
+  const seconds = (remainingMs / 1000).toFixed(1)
+  const urgent = remainingMs <= 3000 && timerRunning
+
+  return (
+    <div className="draw-panel">
+      <div ref={shellRef} className="canvas-shell">
+        <div className="canvas-hud" aria-live="polite">
+          <div className="canvas-hud__prompt">
+            {difficultyLabel && <span className="diff-pill diff-pill--hud">{difficultyLabel}</span>}
+            {promptText && (
+              <p className="canvas-hud__title">
+                Çiz: <em>{promptText}</em>
+              </p>
+            )}
+            {hint && <p className="canvas-hud__hint">{hint}</p>}
+          </div>
+          <div className={`timer timer--hud ${urgent ? 'timer--urgent' : ''}`}>{seconds}s</div>
+        </div>
+
+        <canvas
+          ref={canvasRef}
+          className="draw-canvas"
+          aria-label="Çizim tuvali"
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerUp}
+        />
+
+        <div className="toolbar toolbar--hud" role="toolbar" aria-label="Çizim araçları">
+          {(Object.keys(COLORS) as Array<keyof typeof COLORS>).map((key) => (
+            <button
+              key={key}
+              type="button"
+              className={`swatch ${color === key ? 'is-active' : ''}`}
+              style={{ background: COLORS[key] }}
+              aria-label={key}
+              aria-pressed={color === key}
+              disabled={locked}
+              onClick={() => setColor(key)}
+            />
+          ))}
+          <button
+            type="button"
+            className={`tool ${color === 'eraser' ? 'is-active' : ''}`}
+            disabled={locked}
+            aria-pressed={color === 'eraser'}
+            onClick={() => setColor('eraser')}
+          >
+            Silgi
+          </button>
+          <button
+            type="button"
+            className={`tool ${size === 'thin' ? 'is-active' : ''}`}
+            disabled={locked}
+            aria-pressed={size === 'thin'}
+            onClick={() => setSize('thin')}
+          >
+            İnce
+          </button>
+          <button
+            type="button"
+            className={`tool ${size === 'thick' ? 'is-active' : ''}`}
+            disabled={locked}
+            aria-pressed={size === 'thick'}
+            onClick={() => setSize('thick')}
+          >
+            Kalın
+          </button>
+          <button type="button" className="tool tool--danger" disabled={locked} onClick={clearAll}>
+            Temizle
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}

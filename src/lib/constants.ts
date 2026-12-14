@@ -1,0 +1,34 @@
+export const DRAW_DURATION_MS = 10_000
+export const EXPORT_SIZE = 512
+export const STORY_WIDTH = 1080
+export const STORY_HEIGHT = 1920
+/** Büyük tuvalde ince çizgi oranı çok küçük kalır; oran + mutlak piksel birlikte kullanılır. */
+export const EMPTY_PIXEL_RATIO = 0.00015
+export const EMPTY_MIN_INK_PIXELS = 40
+export const MAX_IMAGE_BASE64_BYTES = 150 * 1024
+export const VISION_TIMEOUT_MS = 15_000
+export const DUEL_CODE_LENGTH = 6
+export const MAX_ROOM_PLAYERS = 5
+
+export const COLORS = {
+  black: '#1A1A1A',
+  red: '#E63946',
+  blue: '#2D6CDF',
+  yellow: '#F5C518',
+} as const
+
+export type BrushColor = keyof typeof COLORS | 'eraser'
+
+export const BRUSH_SIZES = {
+  thin: 4,
+  thick: 12,
+} as const
+
+export type BrushSizeKey = keyof typeof BRUSH_SIZES
+
+export const SERVER_AWAY_LINES = [
+  'Sunucu öğle yemeğine çıkmış, birazdan burada olur.',
+  'Jüri kahve kuyruğunda. Biraz sonra döner, söz.',
+  'Bağlantı tatildeymiş. Sen çizimine bak, o da döner.',
+  'Sunucu “bir saniye” deyip kayboldu. Az sabır.',
+] as const
