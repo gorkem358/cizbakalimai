@@ -7,6 +7,7 @@ import { getSupabase, isSupabaseConfigured } from '../lib/supabase'
 import type { GallerySort, PublicDrawing } from '../lib/types'
 
 const TABS: { id: GallerySort; label: string; hint: string }[] = [
+  { id: 'laughs', label: 'En Çok Gülünenler', hint: 'En çok 😂' },
   {
     id: 'disasters',
     label: 'Felaketler',
@@ -17,34 +18,36 @@ const TABS: { id: GallerySort; label: string; hint: string }[] = [
     label: 'Ressamlar',
     hint: `${GALLERY_ARTIST_MIN_SCORE}+ puan`,
   },
-  { id: 'laughs', label: 'En Çok Gülünenler', hint: 'En çok 😂' },
 ]
 
 const LOADING_LINES = [
   'Fotolar çekiliyor…',
   'Galerici makinesi ısınıyor…',
-  'Felaketler arşivden çıkıyor…',
+  'Gülünenler sıralanıyor…',
   'Yükleniyor, az sabır…',
 ] as const
 
 export function GalleryGrid() {
-  const [sort, setSort] = useState<GallerySort>('disasters')
+  const [sort, setSort] = useState<GallerySort>('laughs')
   const [items, setItems] = useState<PublicDrawing[]>([])
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [loadingLine, setLoadingLine] = useState<string>(LOADING_LINES[0])
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
     if (!isSupabaseConfigured()) {
       setError('Supabase yapılandırılmadı. .env dosyasını doldur.')
+      setLoading(false)
+      setItems([])
       return
     }
     const supabase = getSupabase()
     if (!supabase) return
 
     setLoading(true)
-    setLoadingLine(LOADING_LINES[Math.floor(Math.random() * LOADING_LINES.length)]!)
+    setItems([])
     setError(null)
+    setLoadingLine(LOADING_LINES[Math.floor(Math.random() * LOADING_LINES.length)]!)
 
     let query = supabase.from('public_drawings').select('*').limit(24)
     if (sort === 'disasters') {
@@ -65,6 +68,7 @@ export function GalleryGrid() {
     setLoading(false)
     if (qErr) {
       setError(qErr.message)
+      setItems([])
       return
     }
     setItems((data ?? []) as PublicDrawing[])
@@ -90,9 +94,9 @@ export function GalleryGrid() {
   return (
     <section className="gallery" id="gallery">
       <header className="section-head">
-        <h2>Günün Felaketleri</h2>
+        <h2>Galeri</h2>
         <p>
-          Sonuç ekranından “galeriye gönder” diyenler burada. Düşük puan felaket, yüksek puan ressam.
+          Sonuç ekranından “galeriye gönder” diyenler burada. En çok gülünenler, felaketler, ressamlar.
         </p>
       </header>
 
@@ -104,7 +108,10 @@ export function GalleryGrid() {
             role="tab"
             aria-selected={sort === tab.id}
             className={`tab ${sort === tab.id ? 'is-active' : ''}`}
-            onClick={() => setSort(tab.id)}
+            onClick={() => {
+              if (tab.id === sort) return
+              setSort(tab.id)
+            }}
           >
             {tab.label}
           </button>
@@ -124,23 +131,25 @@ export function GalleryGrid() {
         </p>
       )}
 
-      <div className="gallery-grid">
-        {items.map((item) => (
-          <article key={item.id} className="gallery-item">
-            <img src={item.image_url} alt={item.prompt_text} loading="lazy" />
-            <div className="gallery-meta">
-              <strong>{item.prompt_text}</strong>
-              <span>
-                {item.score}/100 · Jüri: {item.ai_guess}
-              </span>
-              <p>{item.ai_roast}</p>
-              <button type="button" className="laugh-btn" onClick={() => void laugh(item.id)}>
-                😂 {item.laugh_count}
-              </button>
-            </div>
-          </article>
-        ))}
-      </div>
+      {!loading && items.length > 0 && (
+        <div className="gallery-grid">
+          {items.map((item) => (
+            <article key={item.id} className="gallery-item">
+              <img src={item.image_url} alt={item.prompt_text} loading="lazy" />
+              <div className="gallery-meta">
+                <strong>{item.prompt_text}</strong>
+                <span>
+                  {item.score}/100 · Jüri: {item.ai_guess}
+                </span>
+                <p>{item.ai_roast}</p>
+                <button type="button" className="laugh-btn" onClick={() => void laugh(item.id)}>
+                  😂 {item.laugh_count}
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
     </section>
   )
 }
