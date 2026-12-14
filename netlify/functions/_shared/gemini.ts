@@ -37,8 +37,8 @@ function getModel() {
     throw new JudgeUnavailableError('GEMINI_API_KEY missing')
   }
   const genAI = new GoogleGenerativeAI(apiKey)
-  // flash: lite bazen boş/timeout; 2.0-flash daha stabil (AI Studio key)
-  const modelName = process.env.GEMINI_MODEL?.trim() || 'gemini-2.0-flash'
+  // 2.0-flash retired; 3.8-flash current for AI Studio keys
+  const modelName = process.env.GEMINI_MODEL?.trim() || 'gemini-3.8-flash'
   return genAI.getGenerativeModel({
     model: modelName,
     generationConfig: {
@@ -46,6 +46,24 @@ function getModel() {
       maxOutputTokens: 900,
     },
   })
+}
+
+async function generateJudgementText(
+  model: ReturnType<typeof getModel>,
+  parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }>,
+  timeoutMs: number,
+): Promise<string> {
+  try {
+    const result = await withTimeout(
+      model.generateContent({ contents: [{ role: 'user', parts }] }),
+      timeoutMs,
+    )
+    return result.response.text()
+  } catch (err) {
+    if (err instanceof JudgeUnavailableError) throw err
+    const msg = err instanceof Error ? err.message : String(err)
+    throw new JudgeUnavailableError(msg.slice(0, 200))
+  }
 }
 
 async function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
@@ -115,11 +133,8 @@ is_safe: uygunsuz içerik yoksa true.`,
   parts.push({ inlineData: { mimeType: primary.mime, data: primary.data } })
 
   const timeoutMs = opts.timeoutMs ?? 22_000
-  const result = await withTimeout(
-    model.generateContent({ contents: [{ role: 'user', parts }] }),
-    timeoutMs,
-  )
-  return parseJudgement(result.response.text())
+  const text = await generateJudgementText(model, parts, timeoutMs)
+  return parseJudgement(text)
 }
 
 export async function judgeGroupDrawings(opts: {
@@ -175,12 +190,7 @@ roast: en fazla 2 cümle, komik, kırıcı değil.`,
 
   // Grup daha uzun sürebilir
   const timeoutMs = opts.timeoutMs ?? Math.min(45_000, 12_000 + opts.entries.length * 4_000)
-  const result = await withTimeout(
-    model.generateContent({ contents: [{ role: 'user', parts }] }),
-    timeoutMs,
-  )
-
-  const text = result.response.text()
+  const text = await generateJudgementText(model, parts, timeoutMs)
   const jsonMatch = text.match(/\{[\s\S]*\}/)
   if (!jsonMatch) throw new JudgeUnavailableError('Invalid group JSON')
 
