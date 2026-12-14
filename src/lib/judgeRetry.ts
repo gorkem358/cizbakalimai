@@ -12,21 +12,31 @@ function sleep(ms: number) {
   return new Promise<void>((resolve) => window.setTimeout(resolve, ms))
 }
 
-/** Başarısız olursa birkaç kez dener; her denemede toast metni verir. */
+/**
+ * Evaluate zaten async (await fetch). Ek olarak:
+ * - hafif rastgele gecikme (grupta aynı anda çakışmayı azaltır)
+ * - hata olursa backoff ile yeniden dener
+ */
 export async function evaluateDrawingWithRetry(
   payload: EvaluateRequest,
   onRetry?: (message: string) => void,
   maxAttempts = 4,
 ): Promise<EvaluateOutcome> {
+  // Eşzamanlı grup bitişlerini yay
+  await sleep(150 + Math.floor(Math.random() * 900))
+
   let last: EvaluateOutcome = { ok: false, message: JUDGE_CHASE_LINES[0]! }
 
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
     if (attempt > 0) {
       onRetry?.(JUDGE_CHASE_LINES[(attempt - 1) % JUDGE_CHASE_LINES.length]!)
-      await sleep(700 + attempt * 350)
+      const base = last.reason === 'rate_limit' ? 1600 : 700
+      await sleep(base + attempt * 500 + Math.floor(Math.random() * 400))
     }
     last = await evaluateDrawing(payload)
     if (last.ok) return last
+    // 404 gibi kalıcı hatalarda boşuna deneme
+    if (last.reason === 'server' && last.message.includes('5173')) return last
   }
 
   return last

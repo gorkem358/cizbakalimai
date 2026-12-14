@@ -92,7 +92,7 @@ is_safe: uygunsuz içerik yoksa true.`,
   })
   parts.push({ inlineData: { mimeType: primary.mime, data: primary.data } })
 
-  const timeoutMs = opts.timeoutMs ?? 12_000
+  const timeoutMs = opts.timeoutMs ?? 18_000
 
   const work = model.generateContent({ contents: [{ role: 'user', parts }] })
   const raced = await Promise.race([

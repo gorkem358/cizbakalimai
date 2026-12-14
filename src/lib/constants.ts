@@ -9,9 +9,10 @@ export const STORY_HEIGHT = 1920
 export const EMPTY_PIXEL_RATIO = 0.00015
 export const EMPTY_MIN_INK_PIXELS = 40
 export const MAX_IMAGE_BASE64_BYTES = 150 * 1024
-export const VISION_TIMEOUT_MS = 15_000
+export const VISION_TIMEOUT_MS = 20_000
 export const DUEL_CODE_LENGTH = 6
-export const MAX_ROOM_PLAYERS = 5
+/** Supabase Presence 10 kişi rahat; asıl baskı eşzamanlı Gemini çağrıları + rate limit */
+export const MAX_ROOM_PLAYERS = 10
 
 export const COLORS = {
   black: '#1A1A1A',

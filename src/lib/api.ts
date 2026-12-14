@@ -3,7 +3,7 @@ import { SERVER_AWAY_LINES, VISION_TIMEOUT_MS } from './constants'
 
 export type EvaluateOutcome =
   | { ok: true; data: EvaluateResponse }
-  | { ok: false; message: string }
+  | { ok: false; message: string; reason?: 'rate_limit' | 'timeout' | 'network' | 'server' }
 
 function pickServerAwayLine(): string {
   return SERVER_AWAY_LINES[Math.floor(Math.random() * SERVER_AWAY_LINES.length)]!
@@ -35,6 +35,7 @@ export async function evaluateDrawing(payload: EvaluateRequest): Promise<Evaluat
       return {
         ok: false,
         message: 'Jüri çok yoğun — biraz yavaşla, sonra tekrar dene.',
+        reason: 'rate_limit',
       }
     }
 
@@ -43,21 +44,27 @@ export async function evaluateDrawing(payload: EvaluateRequest): Promise<Evaluat
         ok: false,
         message:
           'API bulunamadı. Muhtemelen :5173 açık — http://localhost:8888 kullan (npm run dev:netlify).',
+        reason: 'server',
       }
     }
 
     if (!res.ok) {
-      return { ok: false, message: pickServerAwayLine() }
+      return { ok: false, message: pickServerAwayLine(), reason: 'server' }
     }
 
     const data = (await res.json()) as EvaluateResponse
     if (typeof data.score !== 'number' || !data.ai_guess) {
-      return { ok: false, message: pickServerAwayLine() }
+      return { ok: false, message: pickServerAwayLine(), reason: 'server' }
     }
 
     return { ok: true, data }
-  } catch {
-    return { ok: false, message: pickServerAwayLine() }
+  } catch (err) {
+    const timedOut = err instanceof DOMException && err.name === 'AbortError'
+    return {
+      ok: false,
+      message: pickServerAwayLine(),
+      reason: timedOut ? 'timeout' : 'network',
+    }
   } finally {
     window.clearTimeout(timer)
   }

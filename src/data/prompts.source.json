@@ -1,0 +1,13 @@
+{
+  "sources": [
+    {
+      "name": "Google Quick, Draw! categories",
+      "url": "https://github.com/googlecreativelab/quickdraw-dataset/blob/master/categories.txt",
+      "license": "CC BY 4.0"
+    },
+    {
+      "name": "Önceki yerel Türkçe havuz (filtrelenmiş birleşim)",
+      "note": "Quick Draw tarzına uyan, 10 sn’de çizilebilir kısa somut kelimeler korundu"
+    }
+  ]
+}

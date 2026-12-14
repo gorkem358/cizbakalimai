@@ -13,14 +13,15 @@ function getLimiters() {
 
   if (!minuteLimiter || !hourLimiter) {
     const redis = new Redis({ url, token })
+    // Grup turunda aynı Wi‑Fi’den 10 kişi aynı anda evaluate eder
     minuteLimiter = new Ratelimit({
       redis,
-      limiter: Ratelimit.slidingWindow(6, '1 m'),
+      limiter: Ratelimit.slidingWindow(30, '1 m'),
       prefix: 'cizbakalim:eval:m',
     })
     hourLimiter = new Ratelimit({
       redis,
-      limiter: Ratelimit.slidingWindow(40, '1 h'),
+      limiter: Ratelimit.slidingWindow(200, '1 h'),
       prefix: 'cizbakalim:eval:h',
     })
   }
