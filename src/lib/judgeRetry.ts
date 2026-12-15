@@ -14,9 +14,6 @@ export const JUDGE_CHASE_LINES = [
   'Jüri “bir saniye” dedi, yine peşinden…',
 ] as const
 
-/** Bu sayı üstünde batch timeout riski yüksek → direkt tek tek */
-const BATCH_MAX_ENTRIES = 4
-
 function sleep(ms: number) {
   return new Promise<void>((resolve) => window.setTimeout(resolve, ms))
 }
@@ -90,8 +87,8 @@ async function evaluateEntriesOneByOne(
 }
 
 /**
- * Önce tek batch istek (karşılaştırmalı puan).
- * Timeout / hata / kalabalık grup → çizim başına retry’lı evaluate.
+ * Öncelik: tüm çizimleri tek batch’te değerlendir.
+ * Timeout / hata → çizim başına retry’lı evaluate (fallback).
  */
 export async function evaluateGroupWithFallback(
   prompt: string,
@@ -105,23 +102,18 @@ export async function evaluateGroupWithFallback(
     return evaluateEntriesOneByOne(prompt, entries, onStatus)
   }
 
-  const tryBatch = entries.length <= BATCH_MAX_ENTRIES
-  if (tryBatch) {
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      if (attempt > 0) {
-        onStatus?.(JUDGE_CHASE_LINES[(attempt - 1) % JUDGE_CHASE_LINES.length]!)
-        await sleep(800 + attempt * 400)
-      } else {
-        onStatus?.(`Jüri ${entries.length} çizimi birlikte puanlıyor…`)
-      }
-
-      const batch = await evaluateGroupDrawings({ prompt, entries })
-      if (batch.ok) return batch.results
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (attempt > 0) {
+      onStatus?.(JUDGE_CHASE_LINES[(attempt - 1) % JUDGE_CHASE_LINES.length]!)
+      await sleep(600 + attempt * 350)
+    } else {
+      onStatus?.(`Jüri ${entries.length} çizimi birlikte puanlıyor…`)
     }
-    onStatus?.('Toplu jüri yetişmedi, çizimleri tek tek bakıyorum…')
-  } else {
-    onStatus?.(`Jüri ${entries.length} çizimi tek tek yorumluyor…`)
+
+    const batch = await evaluateGroupDrawings({ prompt, entries })
+    if (batch.ok) return batch.results
   }
 
+  onStatus?.('Toplu jüri yetişmedi, çizimleri tek tek bakıyorum…')
   return evaluateEntriesOneByOne(prompt, entries, onStatus)
 }

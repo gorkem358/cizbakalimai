@@ -108,10 +108,11 @@ function parseJudgement(text: string): VisionJudgement {
   }
 }
 
-const TONE = `Sen Türkçe konuşan esprili bir çizim jürisisin.
-Ton: komik, hafif iğneleyici, SAMİMİ. Kırıcı / aşağılayıcı / kişisel saldırı YASAK.
-"rezil", "berbat", "yeteneksiz", "saçma sapan" gibi ağır hakaret yok.
-Kısa, oyun havasında, gülümseten yorum yaz.`
+const TONE = `Sen Türkçe konuşan iğneleyici bir çizim jürisisin.
+Ton: keskin, alaycı, zeki — ama hakaret değil. Kişisel saldırı / aşağılama YASAK.
+"aptal", "gerizekalı", "yeteneksiz", "rezil", "berbat insan" gibi doğrudan hakaret yok.
+Çizimin zayıf yanını net batır; tatlıya kaçma, ove ove yumuşatma.
+Kısa, oyun havasında, gülümseten ama iğneleyen yorum yaz.`
 
 export async function judgeDrawing(opts: {
   prompt: string
@@ -131,7 +132,7 @@ Hedef kavram: "${opts.prompt}".
 {"ai_guess":"...","score":0,"roast":"...","is_safe":true}
 ai_guess: çizimde ne gördüğün (kısa, dürüst).
 score: 0-100, hedefe ne kadar benziyor (zorunlu 100 yok).
-roast: en fazla 2 cümle, komik ve kırıcı olmayan Türkçe.
+roast: en fazla 2 cümle, iğneleyici ve komik Türkçe (hakaret yok).
 is_safe: uygunsuz içerik yoksa true.`,
   })
   parts.push({ inlineData: { mimeType: primary.mime, data: primary.data } })
@@ -183,7 +184,7 @@ Daha iyi benzeyen daha yüksek puan alsın; adil ve tutarlı ol.
 Sadece JSON döndür (başka metin yok):
 {"results":[{"id":"...","ai_guess":"...","score":0,"roast":"...","is_safe":true}]}
 Her oyuncu için bir sonuç; id alanları verilen id'lerle birebir aynı olsun.
-roast: en fazla 2 cümle, komik, kırıcı değil.`,
+roast: en fazla 2 cümle, iğneleyici ve komik (hakaret yok).`,
   })
 
   for (const entry of opts.entries) {
@@ -192,8 +193,8 @@ roast: en fazla 2 cümle, komik, kırıcı değil.`,
     parts.push({ inlineData: { mimeType: img.mime, data: img.data } })
   }
 
-  // Grup daha uzun sürebilir
-  const timeoutMs = opts.timeoutMs ?? Math.min(45_000, 12_000 + opts.entries.length * 4_000)
+  // Netlify function timeout ~26s; model çağrısı bunun altında bitmeli
+  const timeoutMs = opts.timeoutMs ?? Math.min(22_000, 12_000 + opts.entries.length * 1_500)
   const text = await generateJudgementText(model, parts, timeoutMs)
   const jsonMatch = text.match(/\{[\s\S]*\}/)
   if (!jsonMatch) throw new JudgeUnavailableError('Invalid group JSON')

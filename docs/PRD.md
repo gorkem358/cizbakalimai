@@ -30,7 +30,8 @@ Sistemin ana giriş kapısıdır. Kullanıcı ana sayfaya girdiği an hiçbir fo
 
 Çizimi sadece "doğru/yanlış" diye ayıran değil, kişiliği olan bir jüri mekanizmasıdır.
 
-* **Bağımsız Tahmin ve Puanlama:** Sunucu tarafındaki fonksiyon görseli Vision API'ye gönderir. Yapay zekaya önce çizime bakıp ne gördüğünü dürüstçe söylemesi (`ai_guess`), ardından hedef kavramla kıyaslayıp `0-100` arası puan vermesi (`score`) ve en fazla 2 cümlelik esprili eleştiri (`roast`) yazması talimatı verilir.
+* **Bağımsız Tahmin ve Puanlama:** Sunucu tarafındaki fonksiyon görseli Vision API'ye gönderir. Yapay zekaya önce çizime bakıp ne gördüğünü dürüstçe söylemesi (`ai_guess`), ardından hedef kavramla kıyaslayıp `0-100` arası puan vermesi (`score`) ve en fazla 2 cümlelik **iğneleyici ama hakaretsiz** eleştiri (`roast`) yazması talimatı verilir.
+* **Grup jürisi:** Önce tüm çizimler tek `evaluate-group` batch isteğinde karşılaştırılır; timeout/hata olursa çizim başına `evaluate` fallback.
 * **Dramatik Sonuç Akışı:** Kullanıcıya sonuç tek seferde gösterilmez. Önce *"Yapay Zeka Düşünüyor..."* animasyonu döner, ardından sırasıyla:
   1. *"AI bunu şuna benzetti: **Bacağı kırık örümcek**"*
   2. Puan sayacı animasyonla hedefine ulaşır (**24 / 100**)
@@ -40,10 +41,10 @@ Sistemin ana giriş kapısıdır. Kullanıcı ana sayfaya girdiği an hiçbir fo
 
 Arkadaş gruplarının birbirine meydan okumasını sağlayan çok oyunculu moddur.
 
-* **Oda Oluşturma:** "Arkadaşına Meydan Oku" butonuna basıldığında sistem 6 haneli benzersiz bir oda kodu (`cizbakalim.app/duel/X9K2P`) üretir ve **Supabase Realtime** kanalını açar. Rumuz cihaz özelinde `localStorage` ile saklanır; sonraki girişlerde önceden doldurulur.
-* **Senkronize Başlangıç:** İkinci oyuncu linke tıklayıp odaya girdiğinde her iki ekran aynı anda `3-2-1` geri sayımına girer ve aynı kavramı çizer.
+* **Oda Oluşturma:** "Arkadaşına Meydan Oku" butonuna basıldığında sistem 6 haneli benzersiz bir oda kodu (`cizbakalim.app/duel/X9K2P`) üretir ve **Supabase Realtime** kanalını açar. Kullanıcı adı cihaz özelinde `localStorage` ile saklanır; sonraki girişlerde input önceden doldurulur ama onay ekranı yine gösterilir.
+* **Senkronize Başlangıç:** İkinci oyuncu linke tıklayıp odaya girdiğinde her iki ekran aynı anda `3-2-1` geri sayımına girer ve aynı kavramı çizer. Host çizim süresini **10 / 15 / 20 / 30 / 60 sn** arasından seçer. Sayaç wall-clock ile biter; teslim sonrası kilitli tuval yerine “diğerleri bekleniyor” ekranı gösterilir. Host, süre + grace sonunda eksik teslimlerle jüriye geçer (donma kilidi yok).
 * **Tur Sonu:** Reveal’ın son adımında Oyun Sahibi **Özet & Paylaş** yanında doğrudan **Tekrar Oyna** ile yeni tura geçebilir (paylaşım ekranına girmeden).
-* **Karşılaştırmalı Hakemlik:** Süre dolduğunda iki oyuncunun çizimi yan yana birleştirilmiş tek bir görsel veya çift görsel payload olarak Netlify Function'a gider. Yapay zeka iki çizimi kıyaslayarak kazananı seçer (*"1. Oyuncu en azından kulak çizmeyi akıl etmiş, kazanan 1. Oyuncu!"*).
+* **Karşılaştırmalı Hakemlik:** Süre dolduğunda çizimler önce toplu Vision isteğine gider; başarısızsa tek tek.
 
 ### Özellik D: Viral Paylaşım Kartı Üreticisi (Büyüme Motoru)
 

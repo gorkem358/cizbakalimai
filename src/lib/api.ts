@@ -1,5 +1,5 @@
 import type { EvaluateRequest, EvaluateResponse, PublishGalleryRequest } from './types'
-import { SERVER_AWAY_LINES, VISION_TIMEOUT_MS } from './constants'
+import { GROUP_VISION_TIMEOUT_MS, SERVER_AWAY_LINES, VISION_TIMEOUT_MS } from './constants'
 
 export type EvaluateOutcome =
   | { ok: true; data: EvaluateResponse }
@@ -83,8 +83,8 @@ export async function evaluateGroupDrawings(payload: {
   entries: GroupJudgeEntry[]
 }): Promise<{ ok: true; results: GroupJudgeResult[] } | { ok: false; message: string }> {
   const controller = new AbortController()
-  // Batch Netlify timeout’a yakınsa hızlı fail → client tek tek fallback
-  const timer = window.setTimeout(() => controller.abort(), VISION_TIMEOUT_MS + 8_000)
+  // Netlify evaluate-group ~26s; client abort biraz önce → tek tek fallback
+  const timer = window.setTimeout(() => controller.abort(), GROUP_VISION_TIMEOUT_MS)
 
   try {
     const res = await fetch('/api/evaluate-group', {

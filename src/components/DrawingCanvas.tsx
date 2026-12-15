@@ -97,26 +97,36 @@ export function DrawingCanvas({
   useEffect(() => {
     if (!timerRunning || locked) return
 
-    const startedAt = performance.now()
-    let frame = 0
+    // RAF arka planda donar; wall-clock ile süre bitişi garanti
+    const endsAt = Date.now() + durationMs
+    setRemainingMs(durationMs)
+    let fired = false
 
-    const tick = (now: number) => {
-      const elapsed = now - startedAt
-      const left = Math.max(durationMs - elapsed, 0)
-      setRemainingMs(left)
-      if (left <= 0) {
-        setTimerRunning(false)
-        const canvas = canvasRef.current
-        if (canvas) {
-          onTimeUpRef.current?.(canvas)
-        }
-        return
+    const fireTimeUp = () => {
+      if (fired) return
+      fired = true
+      setTimerRunning(false)
+      setRemainingMs(0)
+      const canvas = canvasRef.current
+      if (canvas) {
+        onTimeUpRef.current?.(canvas)
       }
-      frame = requestAnimationFrame(tick)
     }
 
-    frame = requestAnimationFrame(tick)
-    return () => cancelAnimationFrame(frame)
+    const tick = () => {
+      const left = Math.max(endsAt - Date.now(), 0)
+      setRemainingMs(left)
+      if (left <= 0) fireTimeUp()
+    }
+
+    tick()
+    const intervalId = window.setInterval(tick, 100)
+    const timeoutId = window.setTimeout(fireTimeUp, durationMs + 50)
+
+    return () => {
+      window.clearInterval(intervalId)
+      window.clearTimeout(timeoutId)
+    }
   }, [timerRunning, locked, durationMs])
 
   const startTimerOnce = () => {

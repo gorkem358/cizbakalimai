@@ -19,9 +19,10 @@ import {
   DRAW_DURATION_OPTIONS_MS,
   DUEL_CODE_LENGTH,
   MAX_ROOM_PLAYERS,
+  SUBMIT_GRACE_MS,
   type DrawDurationMs,
 } from '../lib/constants'
-import { exportCanvasToJpegBase64, isEffectivelyEmpty } from '../lib/canvasExport'
+import { exportCanvasPacket } from '../lib/canvasExport'
 import { emptyDrawingResult, publishToGallery } from '../lib/api'
 import { evaluateGroupWithFallback } from '../lib/judgeRetry'
 import { getSupabase, isSupabaseConfigured } from '../lib/supabase'
@@ -187,25 +188,11 @@ export function DuelRoom() {
   }, [code])
 
   const isHost = (sessionStorage.getItem(`duel:${code}:role`) ?? 'guest') === 'host'
-  const [nickname, setNickname] = useState(() => {
-    return sessionStorage.getItem(`duel:${code}:nickname`) ?? getSavedNickname()
-  })
-  const [nickGate, setNickGate] = useState(() => {
-    if (sessionStorage.getItem(`duel:${code}:nickname`)) return false
-    return getSavedNickname().length < 2
-  })
-
-  useEffect(() => {
-    if (sessionStorage.getItem(`duel:${code}:nickname`)) return
-    const deviceNick = getSavedNickname()
-    if (deviceNick.length < 2) return
-    sessionStorage.setItem(`duel:${code}:nickname`, deviceNick)
-    if (!sessionStorage.getItem(`duel:${code}:role`)) {
-      sessionStorage.setItem(`duel:${code}:role`, 'guest')
-    }
-    setNickname(deviceNick)
-    setNickGate(false)
-  }, [code])
+  const [nickname, setNickname] = useState(
+    () => sessionStorage.getItem(`duel:${code}:nickname`) ?? getSavedNickname(),
+  )
+  // Sadece bu oda için zaten onaylanmışsa atla; hafızadaki isim input’ta dolu gelir, ekran yine çıkar
+  const [nickGate, setNickGate] = useState(() => !sessionStorage.getItem(`duel:${code}:nickname`))
 
   const [players, setPlayers] = useState<PlayerInfo[]>([])
   const [status, setStatus] = useState<RoomStatus>('lobby')
@@ -246,6 +233,9 @@ export function DuelRoom() {
   const playersRef = useRef(players)
   const submittedRef = useRef(false)
   const groupJudgeStartedRef = useRef(false)
+  /** Tur başında odadaki oyuncu id’leri — teslim beklerken ghost/yeni katılanı ayırır */
+  const roundPlayerIdsRef = useRef<string[]>([])
+  const beginJudgingRef = useRef<(opts?: { force?: boolean }) => void>(() => {})
 
   useEffect(() => {
     statusRef.current = status
@@ -347,6 +337,7 @@ export function DuelRoom() {
           setLocked(false)
           submittedRef.current = false
           groupJudgeStartedRef.current = false
+          roundPlayerIdsRef.current = []
         }
         if (room.status === 'countdown' && room.countdownAt) {
           setCountdown(Math.max(1, Math.ceil((room.countdownAt - Date.now()) / 1000)))
@@ -355,6 +346,9 @@ export function DuelRoom() {
           setLocked(false)
           submittedRef.current = false
           groupJudgeStartedRef.current = false
+          if (roundPlayerIdsRef.current.length === 0) {
+            roundPlayerIdsRef.current = playersRef.current.map((p) => p.playerId)
+          }
         }
         if (room.status === 'judging') {
           setJudgeToast('Jüri tüm çizimleri yan yana inceliyor…')
@@ -458,26 +452,67 @@ export function DuelRoom() {
     return () => window.clearTimeout(t)
   }, [status, countdown, isHost, playerId])
 
-  // Host: herkes teslim → tek grup jürisi
+  const beginJudging = useCallback(
+    (opts?: { force?: boolean }) => {
+      if (!isHost || statusRef.current !== 'drawing') return
+      if (submissionsRef.current.length === 0) {
+        if (!opts?.force) return
+        setRoomError('Kimse teslim edemedi — lobide tekrar dene.')
+        setStatus('lobby')
+        void channelRef.current?.send({
+          type: 'broadcast',
+          event: 'room',
+          payload: {
+            status: 'lobby',
+            prompt: promptRef.current,
+            hostId: playerId,
+            durationMs: durationRef.current,
+          } satisfies RoomBroadcast,
+        })
+        return
+      }
+
+      void channelRef.current?.send({
+        type: 'broadcast',
+        event: 'room',
+        payload: {
+          status: 'judging',
+          prompt: promptRef.current,
+          hostId: playerId,
+          durationMs: durationRef.current,
+        } satisfies RoomBroadcast,
+      })
+      setStatus('judging')
+      setJudgeToast('Jüri tüm çizimleri yan yana inceliyor…')
+    },
+    [isHost, playerId],
+  )
+
+  beginJudgingRef.current = beginJudging
+
+  const expectedSubmitCount = useCallback(() => {
+    const roundIds = roundPlayerIdsRef.current
+    const present = new Set(playersRef.current.map((p) => p.playerId))
+    const needed = (roundIds.length > 0 ? roundIds : [...present]).filter((id) => present.has(id))
+    return Math.max(needed.length, 1)
+  }, [])
+
+  // Host: beklenen herkes teslim → jüri
   useEffect(() => {
     if (!isHost || status !== 'drawing') return
-    const expected = playersRef.current.length
-    if (expected < 2) return
-    if (submissions.length < expected) return
+    if (submissions.length < expectedSubmitCount()) return
+    beginJudging()
+  }, [submissions, isHost, status, beginJudging, expectedSubmitCount])
 
-    void channelRef.current?.send({
-      type: 'broadcast',
-      event: 'room',
-      payload: {
-        status: 'judging',
-        prompt: promptRef.current,
-        hostId: playerId,
-        durationMs: durationRef.current,
-      } satisfies RoomBroadcast,
-    })
-    setStatus('judging')
-    setJudgeToast('Jüri tüm çizimleri yan yana inceliyor…')
-  }, [submissions, isHost, status, playerId])
+  // Host: süre + grace dolunca eksik teslimlerle yine de ilerle (donma kilidi)
+  useEffect(() => {
+    if (!isHost || status !== 'drawing') return
+    const waitMs = durationMs + SUBMIT_GRACE_MS
+    const timer = window.setTimeout(() => {
+      beginJudgingRef.current({ force: true })
+    }, waitMs)
+    return () => window.clearTimeout(timer)
+  }, [isHost, status, durationMs])
 
   useEffect(() => {
     if (!isHost || status !== 'judging') return
@@ -607,6 +642,7 @@ export function DuelRoom() {
     setLocked(false)
     submittedRef.current = false
     groupJudgeStartedRef.current = false
+    roundPlayerIdsRef.current = playersRef.current.map((p) => p.playerId)
     const nextPrompt = pickFreshPrompt()
     const countdownAt = Date.now() + 3000
     setPrompt(nextPrompt)
@@ -631,12 +667,28 @@ export function DuelRoom() {
       submittedRef.current = true
       setLocked(true)
 
-      const imageBase64 = exportCanvasToJpegBase64(canvas)
-      const submission: Submission = {
-        playerId,
-        nickname,
-        imageBase64,
-        isEmpty: isEffectivelyEmpty(canvas),
+      let submission: Submission
+      try {
+        const packet = exportCanvasPacket(canvas)
+        submission = {
+          playerId,
+          nickname,
+          imageBase64: packet.imageBase64,
+          isEmpty: packet.isEmpty,
+        }
+      } catch {
+        // Export patlasa bile teslimi kilitleme — boş tuval gönder
+        const blank = document.createElement('canvas')
+        blank.width = 8
+        blank.height = 8
+        const blankCtx = blank.getContext('2d')
+        blankCtx?.fillRect(0, 0, 8, 8)
+        submission = {
+          playerId,
+          nickname,
+          imageBase64: blank.toDataURL('image/jpeg', 0.5),
+          isEmpty: true,
+        }
       }
 
       setSubmissions((prev) => {
@@ -646,11 +698,15 @@ export function DuelRoom() {
         return [...prev, submission]
       })
 
-      await channelRef.current?.send({
-        type: 'broadcast',
-        event: 'submission',
-        payload: submission,
-      })
+      try {
+        await channelRef.current?.send({
+          type: 'broadcast',
+          event: 'submission',
+          payload: submission,
+        })
+      } catch {
+        // Realtime gecikse bile lokal submission host tarafında grace ile ilerler
+      }
     },
     [nickname, playerId],
   )
@@ -859,7 +915,7 @@ export function DuelRoom() {
                 ))}
               </div>
             ) : (
-              <p className="muted">Oyun Sahibi seçer: 10 / 30 / 60 sn</p>
+              <p className="muted">Oyun Sahibi seçer: 10 / 15 / 20 / 30 / 60 sn</p>
             )}
           </div>
 
@@ -884,7 +940,7 @@ export function DuelRoom() {
         </div>
       )}
 
-      {status === 'drawing' && (
+      {status === 'drawing' && !locked && (
         <>
           <DrawingCanvas
             key={`${prompt}-${durationMs}`}
@@ -899,6 +955,17 @@ export function DuelRoom() {
             Teslim: {submissions.length}/{players.length || '?'}
           </p>
         </>
+      )}
+
+      {status === 'drawing' && locked && (
+        <JudgeWaiting
+          title="Teslim edildi"
+          toast={null}
+          progressLabel={`Diğerleri bekleniyor · ${submissions.length}/${expectedSubmitCount()}`}
+          drawingDataUrl={mySubmission?.imageBase64 ?? null}
+          showDrawing={showMyDrawing}
+          onToggleDrawing={() => setShowMyDrawing((v) => !v)}
+        />
       )}
 
       {status === 'judging' && (

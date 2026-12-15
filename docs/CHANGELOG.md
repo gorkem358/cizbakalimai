@@ -10,6 +10,24 @@ Format: Keep a Changelog benzeri; semantik sürümler uygulama kodu başladığ�
 
 ### Talepler
 
+#### 2026-12-16 — Grup çizim süreleri: 10–15–20–30–60 sn
+
+* Ön tanımlı süre seçenekleri 10 / 15 / 20 / 30 / 60 saniye.
+* **Durum:** Yapıldı
+
+#### 2026-12-16 — Kullanıcı adı: input her zaman görünsün
+
+* Hafızadaki isim input’u atlatmasın; yalnızca önceden dolu gelsin. Onay (Katıl) sonrası oda session’ında kalsın.
+* **Durum:** Yapıldı
+
+#### 2026-12-16 — Teslim donması, batch jüri önceliği, iğneleyici ton
+
+* **Donma:** Süre bitince kilitli tuvalde kalma; teslim sonrası bekleme UI; wall-clock sayaç; export tek tarama; host grace ile eksik teslimlerde ilerleme.
+* **Batch:** >4’te tek teke düşme kaldırıldı — her grupta önce toplu evaluate-group, fail olursa tek tek.
+* **Ton:** Jüri prompt’u daha iğneleyici (hakaret yok).
+* Not: 5eae30f (kelime/rumuz) AI isteklerine dokunmamıştı; batch/timeout e4a392b’deydi.
+* **Durum:** Yapıldı
+
 #### 2026-12-15 — Grup reveal: roast daktilo efekti
 
 * Solo’daki gibi grup reveal’da jüri yorumu karakter karakter yazılıyor.

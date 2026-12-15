@@ -5,7 +5,7 @@ import { JudgeWaiting } from './JudgeWaiting'
 import { ServerAway } from './ServerAway'
 import { pickRandomPrompt } from '../lib/prompts'
 import { getSessionUsedPrompts, rememberSessionPrompt } from '../lib/devicePrefs'
-import { exportCanvasToJpegBase64, isEffectivelyEmpty } from '../lib/canvasExport'
+import { exportCanvasPacket } from '../lib/canvasExport'
 import { emptyDrawingResult } from '../lib/api'
 import { evaluateDrawingWithRetry } from '../lib/judgeRetry'
 import type { EvaluateResponse, GamePhase } from '../lib/types'
@@ -47,10 +47,20 @@ export function SoloGame() {
       setToast(null)
       setShowDrawing(false)
 
-      const imageBase64 = exportCanvasToJpegBase64(canvas)
+      let imageBase64: string
+      let isEmpty = false
+      try {
+        const packet = exportCanvasPacket(canvas)
+        imageBase64 = packet.imageBase64
+        isEmpty = packet.isEmpty
+      } catch {
+        setAwayMsg('Çizim paketlenemedi — tekrar dene.')
+        setPhase('result')
+        return
+      }
       setDrawingUrl(imageBase64)
 
-      if (isEffectivelyEmpty(canvas)) {
+      if (isEmpty) {
         setResult(emptyDrawingResult(picked.text))
         setPhase('result')
         return

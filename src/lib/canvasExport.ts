@@ -96,6 +96,15 @@ export function exportCanvasToJpegBase64(
   size = EXPORT_SIZE,
   quality = 0.82,
 ): string {
+  return exportCanvasPacket(source, size, quality).imageBase64
+}
+
+/** Tek mürekkep taraması + JPEG — teslim anında çift getImageData maliyetini önler. */
+export function exportCanvasPacket(
+  source: HTMLCanvasElement,
+  size = EXPORT_SIZE,
+  quality = 0.82,
+): { imageBase64: string; isEmpty: boolean } {
   const out = document.createElement('canvas')
   out.width = size
   out.height = size
@@ -108,21 +117,17 @@ export function exportCanvasToJpegBase64(
   ctx.fillRect(0, 0, size, size)
 
   const bounds = getInkBounds(source)
+  // bounds yoksa mürekkep yok; ikinci getImageData taramasına gerek yok
+  const isEmpty = bounds === null
+
   if (bounds) {
     const { sx, sy, sw, sh } = paddedCropRect(bounds, source.width, source.height)
     ctx.imageSmoothingEnabled = true
     ctx.imageSmoothingQuality = 'high'
     ctx.drawImage(source, sx, sy, sw, sh, 0, 0, size, size)
-  } else {
-    const scale = Math.min(size / source.width, size / source.height)
-    const w = source.width * scale
-    const h = source.height * scale
-    const x = (size - w) / 2
-    const y = (size - h) / 2
-    ctx.drawImage(source, x, y, w, h)
   }
 
-  return out.toDataURL('image/jpeg', quality)
+  return { imageBase64: out.toDataURL('image/jpeg', quality), isEmpty }
 }
 
 export function countInkPixels(canvas: HTMLCanvasElement): { ink: number; total: number; ratio: number } {

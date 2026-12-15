@@ -69,7 +69,7 @@ export const handler: Handler = async (event) => {
     judgements = await judgeGroupDrawings({
       prompt,
       entries,
-      timeoutMs: Math.min(50_000, 15_000 + entries.length * 4_000),
+      timeoutMs: Math.min(22_000, 12_000 + entries.length * 1_500),
     })
   } catch (err) {
     const unavailable = err instanceof JudgeUnavailableError
