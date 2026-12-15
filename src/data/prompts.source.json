@@ -1,17 +1,10 @@
 {
   "sources": [
     {
-      "name": "Alfabetik eşya isimleri",
-      "url": "https://alfabetik.net.tr/alfabetik-liste/a-dan-z-ye-esya-isimleri-alfabetik-esya-isimleri.html"
-    },
-    {
-      "name": "Google Quick Draw + önceki havuz (kısa çizilebilirler)"
+      "name": "Çizim oyunu düz kelime listesi",
+      "file": "public/cizim_oyunu_kelimeler_duz_liste.json"
     }
   ],
-  "counts": {
-    "easy": 396,
-    "medium": 274,
-    "hard": 213
-  },
-  "total": 883
+  "total": 1000,
+  "format": "flat string array; display capitalization applied (tr-TR first letter)"
 }

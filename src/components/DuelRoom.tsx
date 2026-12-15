@@ -4,7 +4,16 @@ import type { RealtimeChannel } from '@supabase/supabase-js'
 import { DrawingCanvas } from './DrawingCanvas'
 import { JudgeWaiting } from './JudgeWaiting'
 import { ServerAway } from './ServerAway'
+import { TypewriterText } from './TypewriterText'
 import { pickRandomPrompt } from '../lib/prompts'
+import {
+  getRoomUsedPrompts,
+  getSavedNickname,
+  getSessionUsedPrompts,
+  rememberRoomPrompt,
+  rememberSessionPrompt,
+  saveNickname,
+} from '../lib/devicePrefs'
 import {
   DRAW_DURATION_MS,
   DRAW_DURATION_OPTIONS_MS,
@@ -79,7 +88,7 @@ async function copyText(text: string): Promise<boolean> {
 
 export function DuelLobby() {
   const navigate = useNavigate()
-  const [nickname, setNickname] = useState('')
+  const [nickname, setNickname] = useState(() => getSavedNickname())
   const [joinCode, setJoinCode] = useState('')
   const [error, setError] = useState<string | null>(null)
 
@@ -90,11 +99,12 @@ export function DuelLobby() {
     }
     const nick = nickname.trim()
     if (nick.length < 2) {
-      setError('En az 2 karakterlik bir rumuz yaz.')
+      setError('En az 2 karakterlik bir kullanıcı adı yaz.')
       return
     }
     const code = randomCode()
     const hostId = randomId()
+    saveNickname(nick)
     sessionStorage.setItem(`duel:${code}:role`, 'host')
     sessionStorage.setItem(`duel:${code}:playerId`, hostId)
     sessionStorage.setItem(`duel:${code}:nickname`, nick)
@@ -109,13 +119,14 @@ export function DuelLobby() {
     const nick = nickname.trim()
     const code = joinCode.trim().toUpperCase()
     if (nick.length < 2) {
-      setError('En az 2 karakterlik bir rumuz yaz.')
+      setError('En az 2 karakterlik bir kullanıcı adı yaz.')
       return
     }
     if (code.length < 4) {
       setError('Oda kodunu gir.')
       return
     }
+    saveNickname(nick)
     sessionStorage.setItem(`duel:${code}:role`, 'guest')
     sessionStorage.setItem(`duel:${code}:playerId`, randomId())
     sessionStorage.setItem(`duel:${code}:nickname`, nick)
@@ -125,11 +136,11 @@ export function DuelLobby() {
   return (
     <section className="duel-lobby">
       <h2>Grup Meydan Okuması</h2>
-      <p>En fazla {MAX_ROOM_PLAYERS} kişi. Rumuz al, oda oluştur veya koda katıl.</p>
+      <p>En fazla {MAX_ROOM_PLAYERS} kişi. Kullanıcı adı al, oda oluştur veya koda katıl.</p>
 
       <div className="lobby-grid">
         <label className="field">
-          <span>Rumuzun</span>
+          <span>Kullanıcı Adı</span>
           <input
             value={nickname}
             onChange={(e) => setNickname(e.target.value.slice(0, 16))}
@@ -176,8 +187,25 @@ export function DuelRoom() {
   }, [code])
 
   const isHost = (sessionStorage.getItem(`duel:${code}:role`) ?? 'guest') === 'host'
-  const [nickname, setNickname] = useState(sessionStorage.getItem(`duel:${code}:nickname`) ?? '')
-  const [nickGate, setNickGate] = useState(!sessionStorage.getItem(`duel:${code}:nickname`))
+  const [nickname, setNickname] = useState(() => {
+    return sessionStorage.getItem(`duel:${code}:nickname`) ?? getSavedNickname()
+  })
+  const [nickGate, setNickGate] = useState(() => {
+    if (sessionStorage.getItem(`duel:${code}:nickname`)) return false
+    return getSavedNickname().length < 2
+  })
+
+  useEffect(() => {
+    if (sessionStorage.getItem(`duel:${code}:nickname`)) return
+    const deviceNick = getSavedNickname()
+    if (deviceNick.length < 2) return
+    sessionStorage.setItem(`duel:${code}:nickname`, deviceNick)
+    if (!sessionStorage.getItem(`duel:${code}:role`)) {
+      sessionStorage.setItem(`duel:${code}:role`, 'guest')
+    }
+    setNickname(deviceNick)
+    setNickGate(false)
+  }, [code])
 
   const [players, setPlayers] = useState<PlayerInfo[]>([])
   const [status, setStatus] = useState<RoomStatus>('lobby')
@@ -238,9 +266,10 @@ export function DuelRoom() {
   const enterWithNickname = () => {
     const nick = nickname.trim()
     if (nick.length < 2) {
-      setRoomError('En az 2 karakterlik rumuz yaz.')
+      setRoomError('En az 2 karakterlik kullanıcı adı yaz.')
       return
     }
+    saveNickname(nick)
     sessionStorage.setItem(`duel:${code}:nickname`, nick)
     if (!sessionStorage.getItem(`duel:${code}:role`)) {
       sessionStorage.setItem(`duel:${code}:role`, 'guest')
@@ -248,6 +277,22 @@ export function DuelRoom() {
     setNickGate(false)
     setRoomError(null)
   }
+
+  const trackRoomPrompt = useCallback(
+    (promptText: string) => {
+      if (!promptText.trim()) return
+      rememberRoomPrompt(code, promptText)
+      rememberSessionPrompt(promptText)
+    },
+    [code],
+  )
+
+  const pickFreshPrompt = useCallback(() => {
+    const exclude = [...getRoomUsedPrompts(code), ...getSessionUsedPrompts()]
+    const next = pickRandomPrompt({ exclude })
+    trackRoomPrompt(next.text)
+    return next.text
+  }, [code, trackRoomPrompt])
 
   const syncPlayersFromPresence = useCallback((channel: RealtimeChannel) => {
     const state = channel.presenceState<PlayerInfo>()
@@ -282,6 +327,7 @@ export function DuelRoom() {
         if (room.prompt) {
           setPrompt(room.prompt)
           promptRef.current = room.prompt
+          trackRoomPrompt(room.prompt)
         }
         if (isDrawDurationMs(room.durationMs)) {
           setDurationMs(room.durationMs)
@@ -388,7 +434,7 @@ export function DuelRoom() {
       channelRef.current = null
       void supabase.removeChannel(channel)
     }
-  }, [code, playerId, nickname, isHost, nickGate, syncPlayersFromPresence])
+  }, [code, playerId, nickname, isHost, nickGate, syncPlayersFromPresence, trackRoomPrompt])
 
   useEffect(() => {
     if (status !== 'countdown' || countdown === null) return
@@ -561,7 +607,7 @@ export function DuelRoom() {
     setLocked(false)
     submittedRef.current = false
     groupJudgeStartedRef.current = false
-    const nextPrompt = pickRandomPrompt().text
+    const nextPrompt = pickFreshPrompt()
     const countdownAt = Date.now() + 3000
     setPrompt(nextPrompt)
     void channelRef.current.send({
@@ -728,11 +774,11 @@ export function DuelRoom() {
       <section className="duel-room">
         <h2>Odaya gir · {code}</h2>
         <label className="field">
-          <span>Rumuzun</span>
+          <span>Kullanıcı Adı</span>
           <input
             value={nickname}
             onChange={(e) => setNickname(e.target.value.slice(0, 16))}
-            placeholder="Rumuz"
+            placeholder="Örn: FırçaCanavarı"
             maxLength={16}
           />
         </label>
@@ -911,13 +957,22 @@ export function DuelRoom() {
                 <span className="score-num">{currentReveal.result.score}</span>
                 <span className="score-den"> / 100</span>
               </p>
-              <p className="roast-line">{currentReveal.result.roast}</p>
+              <TypewriterText
+                key={`${currentReveal.playerId}:${currentReveal.result.roast}`}
+                text={currentReveal.result.roast}
+                className="roast-line"
+              />
             </>
           )}
           {isHost && revealIndex >= orderedSubmissions.length - 1 && (
-            <button type="button" className="btn btn--primary" onClick={() => broadcastReveal(revealIndex, true)}>
-              Özet & Paylaş
-            </button>
+            <div className="reveal-end-actions">
+              <button type="button" className="btn btn--primary" onClick={() => broadcastReveal(revealIndex, true)}>
+                Özet & Paylaş
+              </button>
+              <button type="button" className="btn btn--accent" onClick={playAgain}>
+                Tekrar Oyna · {durationSec} sn
+              </button>
+            </div>
           )}
         </div>
       )}

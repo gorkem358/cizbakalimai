@@ -1,42 +1,28 @@
 import promptsData from '../data/prompts.json'
+import { normalizePromptKey } from './devicePrefs'
 
-/**
- * Kelime havuzu:
- * - Alfabetik eşya isimleri (alfabetik.net.tr)
- * - Google Quick, Draw! + önceki kısa çizilebilir kelimeler
- */
-export type Difficulty = keyof typeof promptsData
+/** Düz Türkçe nesne/eşya havuzu (≥1000 madde). */
+const PROMPTS: string[] = promptsData
 
-const BAD_PROMPT_PREFIX =
-  /^(Seramik|Cam|Metal|Ahşap|Parlak|Mat|Yeni|Eski|Büyük|Küçük|Uzun|Kısa|Kırmızı|Yeşil|Pembe|Gri|Mavi|Turuncu|Beyaz|Sarı|Mor|Siyah)\b/i
-
-function isDrawablePrompt(text: string): boolean {
-  return !BAD_PROMPT_PREFIX.test(text.trim())
+export type PickPromptOptions = {
+  /** Bu oturumda / odada daha önce çıkan kelimeler */
+  exclude?: Iterable<string>
 }
 
-export function pickRandomPrompt(difficulty?: Difficulty): { text: string; difficulty: Difficulty } {
-  const keys = Object.keys(promptsData) as Difficulty[]
-  const selected = difficulty ?? keys[Math.floor(Math.random() * keys.length)]!
-  const pool = promptsData[selected].filter(isDrawablePrompt)
-  const list = pool.length > 0 ? pool : promptsData[selected]
-  const text = list[Math.floor(Math.random() * list.length)]!
-  return { text, difficulty: selected }
-}
+export function pickRandomPrompt(options: PickPromptOptions = {}): { text: string } {
+  const excluded = new Set(
+    [...(options.exclude ?? [])].map(normalizePromptKey).filter((key) => key.length > 0),
+  )
 
-export function difficultyLabel(difficulty: Difficulty): string {
-  switch (difficulty) {
-    case 'easy':
-      return 'Kolay'
-    case 'medium':
-      return 'Orta'
-    case 'hard':
-      return 'Zor'
+  let pool = PROMPTS.filter((text) => !excluded.has(normalizePromptKey(text)))
+  if (pool.length === 0) {
+    pool = [...PROMPTS]
   }
+
+  const text = pool[Math.floor(Math.random() * pool.length)]!
+  return { text }
 }
 
-export function promptStats(): Record<Difficulty, number> & { total: number } {
-  const easy = promptsData.easy.length
-  const medium = promptsData.medium.length
-  const hard = promptsData.hard.length
-  return { easy, medium, hard, total: easy + medium + hard }
+export function promptStats(): { total: number } {
+  return { total: PROMPTS.length }
 }

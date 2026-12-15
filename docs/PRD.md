@@ -21,7 +21,7 @@
 
 Sistemin ana giriş kapısıdır. Kullanıcı ana sayfaya girdiği an hiçbir form doldurmadan oyuna başlar.
 
-* **Kavram Seçim Motoru:** İstemci tarafında zorluk seviyelerine (Kolay, Orta, Zor) ayrılmış yerel JSON havuzundan (`src/data/prompts.json`, ≥1000 benzersiz madde) rastgele bir **basit nesne/eşya/obje** hedefi çekilir (*Örn: "Elma", "Bisiklet", "Mikroskop"*).
+* **Kavram Seçim Motoru:** İstemci tarafında düz yerel JSON havuzundan (`src/data/prompts.json`, 1000 benzersiz madde) rastgele bir **basit nesne/eşya/obje** hedefi çekilir (*Örn: "Çatal", "Bisiklet", "Mikroskop"*). Aynı tarayıcı oturumunda çıkan kelimeler `sessionStorage` ile tutulur; tekrar seçilmez (havuz bitince sıfırlanır). Grup odasında odaya çıkan tüm kelimeler ayrıca oda bazlı tutulur; yeni tur bu birleşik listede olmayan kelimeden seçilir. HUD’da kavram metni kısaltılmadan tam görünür.
 * **Akıllı Sayaç Tetikleme:** Ekran açıldığında sayaç `10.0` saniyede bekler. Kullanıcı tuvale ilk kez dokunduğu (veya fareye tıkladığı) milisaniyede geri sayım başlar. Bu sayede kavramı okuma süresi oyuncunun çizim süresinden çalmaz.
 * **Kısıtlı Araç Seti (Kaotik Tasarım):** Sadece 4 renk (Siyah, Kırmızı, Mavi, Sarı), 2 fırça kalınlığı (İnce/Kalın), Silgi ve "Tümünü Temizle" butonu bulunur. Geri al (`Ctrl+Z`) özelliği bilerek eklenmez; hatalar çizimi daha komik kılar.
 * **Otomatik Kilitleme ve Paketleme:** Sayaç `0.0` olduğunda Canvas dokunmaya kapanır. Çizim arka planda `512x512` piksel boyutunda, beyaz arka plan eklenmiş (şeffaf PNG yerine sıkıştırılmış JPEG) Base64 formatına dönüştürülür.
@@ -40,8 +40,9 @@ Sistemin ana giriş kapısıdır. Kullanıcı ana sayfaya girdiği an hiçbir fo
 
 Arkadaş gruplarının birbirine meydan okumasını sağlayan çok oyunculu moddur.
 
-* **Oda Oluşturma:** "Arkadaşına Meydan Oku" butonuna basıldığında sistem 6 haneli benzersiz bir oda kodu (`cizbakalim.app/duel/X9K2P`) üretir ve **Supabase Realtime** kanalını açar.
+* **Oda Oluşturma:** "Arkadaşına Meydan Oku" butonuna basıldığında sistem 6 haneli benzersiz bir oda kodu (`cizbakalim.app/duel/X9K2P`) üretir ve **Supabase Realtime** kanalını açar. Rumuz cihaz özelinde `localStorage` ile saklanır; sonraki girişlerde önceden doldurulur.
 * **Senkronize Başlangıç:** İkinci oyuncu linke tıklayıp odaya girdiğinde her iki ekran aynı anda `3-2-1` geri sayımına girer ve aynı kavramı çizer.
+* **Tur Sonu:** Reveal’ın son adımında Oyun Sahibi **Özet & Paylaş** yanında doğrudan **Tekrar Oyna** ile yeni tura geçebilir (paylaşım ekranına girmeden).
 * **Karşılaştırmalı Hakemlik:** Süre dolduğunda iki oyuncunun çizimi yan yana birleştirilmiş tek bir görsel veya çift görsel payload olarak Netlify Function'a gider. Yapay zeka iki çizimi kıyaslayarak kazananı seçer (*"1. Oyuncu en azından kulak çizmeyi akıl etmiş, kazanan 1. Oyuncu!"*).
 
 ### Özellik D: Viral Paylaşım Kartı Üreticisi (Büyüme Motoru)
@@ -140,8 +141,9 @@ cizbakalim-ai/
 │   │   ├── ResultCardGenerator.tsx # Offscreen Canvas viral story üretici
 │   │   └── GalleryGrid.tsx         # Günün Felaketleri listesi ve oylama
 │   ├── data/
-│   │   └── prompts.json            # Kategorize edilmiş Türkçe kavram havuzu
+│   │   └── prompts.json            # Düz Türkçe kavram havuzu (1000 madde)
 │   ├── lib/
+│   │   ├── devicePrefs.ts          # Rumuz + oturum/oda kelime geçmişi
 │   │   └── supabase.ts             # İstemci tarafı Supabase bağlantısı
 │   └── App.tsx
 ├── netlify.toml                    # Netlify derleme ve yönlendirme konfigürasyonu

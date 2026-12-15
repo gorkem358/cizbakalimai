@@ -10,6 +10,26 @@ Format: Keep a Changelog benzeri; semantik sürümler uygulama kodu başladığ�
 
 ### Talepler
 
+#### 2026-12-15 — Grup reveal: roast daktilo efekti
+
+* Solo’daki gibi grup reveal’da jüri yorumu karakter karakter yazılıyor.
+* **Durum:** Yapıldı
+
+#### 2026-12-15 — Label: Rumuz → Kullanıcı Adı
+
+* Grup lobby / oda girişinde label ve ilgili kopya “Kullanıcı Adı” oldu.
+* **Durum:** Yapıldı
+
+#### 2026-12-15 — Kelime tekrarı, rumuz, yeni havuz, tekrar oyna
+
+* Session bazlı çıkan kelimeler cihazda tutulur; solo’da tekrar seçilmez.
+* Grup odasında odaya çıkan kelimeler toplanır; yeni tur bu listede + oturum geçmişinde olmayan kelimeden seçilir.
+* Rumuz `localStorage` ile cihaz özelinde saklanır.
+* Kelime listesi yeni düz JSON ile değiştirildi (1000 madde → `src/data/prompts.json`); HUD’da kavram tam görünür.
+* Grup reveal sonunda Özet & Paylaş yanında doğrudan Tekrar Oyna.
+* **Durum:** Yapıldı
+* **Etkilenen:** `src/lib/prompts.ts`, `src/lib/devicePrefs.ts`, `src/data/prompts.json`, `SoloGame`, `DuelRoom`, `App.css`, `docs/PRD.md`
+
 #### 2026-12-14 — Jüri: flash-lite + batch→tek tek fallback
 
 * Model: `gemini-flash-lite-latest` (ilk stabil).

@@ -3,15 +3,22 @@ import { DrawingCanvas } from './DrawingCanvas'
 import { ResultCardGenerator } from './ResultCardGenerator'
 import { JudgeWaiting } from './JudgeWaiting'
 import { ServerAway } from './ServerAway'
-import { pickRandomPrompt, difficultyLabel, type Difficulty } from '../lib/prompts'
+import { pickRandomPrompt } from '../lib/prompts'
+import { getSessionUsedPrompts, rememberSessionPrompt } from '../lib/devicePrefs'
 import { exportCanvasToJpegBase64, isEffectivelyEmpty } from '../lib/canvasExport'
 import { emptyDrawingResult } from '../lib/api'
 import { evaluateDrawingWithRetry } from '../lib/judgeRetry'
 import type { EvaluateResponse, GamePhase } from '../lib/types'
 
+function nextSoloPrompt(): { text: string } {
+  const picked = pickRandomPrompt({ exclude: getSessionUsedPrompts() })
+  rememberSessionPrompt(picked.text)
+  return picked
+}
+
 export function SoloGame() {
   const [seed, setSeed] = useState(0)
-  const [picked, setPicked] = useState(() => pickRandomPrompt())
+  const [picked, setPicked] = useState(() => nextSoloPrompt())
   const [phase, setPhase] = useState<GamePhase>('drawing')
   const [locked, setLocked] = useState(false)
   const [drawingUrl, setDrawingUrl] = useState<string | null>(null)
@@ -21,7 +28,7 @@ export function SoloGame() {
   const [showDrawing, setShowDrawing] = useState(false)
 
   const reset = () => {
-    setPicked(pickRandomPrompt())
+    setPicked(nextSoloPrompt())
     setPhase('drawing')
     setLocked(false)
     setDrawingUrl(null)
@@ -79,7 +86,6 @@ export function SoloGame() {
           key={seed}
           locked={locked}
           promptText={picked.text}
-          difficultyLabel={difficultyLabel(picked.difficulty as Difficulty)}
           onTimeUp={(c) => void onTimeUp(c)}
         />
       )}
