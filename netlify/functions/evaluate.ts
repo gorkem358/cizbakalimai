@@ -33,6 +33,7 @@ export const handler: Handler = async (event) => {
     prompt?: string
     mode?: 'solo' | 'duel'
     opponentImageBase64?: string
+    durationSec?: number
   }
 
   try {
@@ -64,6 +65,7 @@ export const handler: Handler = async (event) => {
       imageBase64,
       mode,
       opponentImageBase64: body.opponentImageBase64,
+      durationSec: body.durationSec,
       timeoutMs: 22_000,
     })
   } catch (err) {

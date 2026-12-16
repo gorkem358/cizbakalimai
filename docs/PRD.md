@@ -23,7 +23,7 @@ Sistemin ana giriş kapısıdır. Kullanıcı ana sayfaya girdiği an hiçbir fo
 
 * **Kavram Seçim Motoru:** İstemci tarafında düz yerel JSON havuzundan (`src/data/prompts.json`, 1000 benzersiz madde) rastgele bir **basit nesne/eşya/obje** hedefi çekilir (*Örn: "Çatal", "Bisiklet", "Mikroskop"*). Aynı tarayıcı oturumunda çıkan kelimeler `sessionStorage` ile tutulur; tekrar seçilmez (havuz bitince sıfırlanır). Grup odasında odaya çıkan tüm kelimeler ayrıca oda bazlı tutulur; yeni tur bu birleşik listede olmayan kelimeden seçilir. HUD’da kavram metni kısaltılmadan tam görünür.
 * **Akıllı Sayaç Tetikleme:** Ekran açıldığında sayaç `10.0` saniyede bekler. Kullanıcı tuvale ilk kez dokunduğu (veya fareye tıkladığı) milisaniyede geri sayım başlar. Bu sayede kavramı okuma süresi oyuncunun çizim süresinden çalmaz.
-* **Kısıtlı Araç Seti (Kaotik Tasarım):** Sadece 4 renk (Siyah, Kırmızı, Mavi, Sarı), 2 fırça kalınlığı (İnce/Kalın), Silgi ve "Tümünü Temizle" butonu bulunur. Geri al (`Ctrl+Z`) özelliği bilerek eklenmez; hatalar çizimi daha komik kılar.
+* **Araç Seti:** Renkler (siyah, gri, beyaz, kahverengi, kırmızı, mavi, sarı, yeşil, turuncu, mor, pembe), 2 fırça kalınlığı (İnce/Kalın), **Doldur** (Paint tarzı flood-fill), Silgi ve Temizle. Geri al (`Ctrl+Z`) yok.
 * **Otomatik Kilitleme ve Paketleme:** Sayaç `0.0` olduğunda Canvas dokunmaya kapanır. Çizim arka planda `512x512` piksel boyutunda, beyaz arka plan eklenmiş (şeffaf PNG yerine sıkıştırılmış JPEG) Base64 formatına dönüştürülür.
 
 ### Özellik B: Yapay Zeka Hakemliği ve Yorum Motoru
@@ -31,7 +31,8 @@ Sistemin ana giriş kapısıdır. Kullanıcı ana sayfaya girdiği an hiçbir fo
 Çizimi sadece "doğru/yanlış" diye ayıran değil, kişiliği olan bir jüri mekanizmasıdır.
 
 * **Bağımsız Tahmin ve Puanlama:** Sunucu tarafındaki fonksiyon görseli Vision API'ye gönderir. Yapay zekaya önce çizime bakıp ne gördüğünü dürüstçe söylemesi (`ai_guess`), ardından hedef kavramla kıyaslayıp `0-100` arası puan vermesi (`score`) ve en fazla 2 cümlelik **iğneleyici ama hakaretsiz** eleştiri (`roast`) yazması talimatı verilir.
-* **Grup jürisi:** Önce tüm çizimler tek `evaluate-group` batch isteğinde karşılaştırılır; timeout/hata olursa çizim başına `evaluate` fallback.
+* **Grup jürisi:** Önce tüm çizimler tek `evaluate-group` batch isteğinde **birlikte / hakkaniyetli** karşılaştırılır; timeout/hata olursa çizim başına `evaluate` fallback. Puan baremi + hızlı çizim süresi (`durationSec`) dikkate alınır; her çizim için tek tam sayı skor.
+* **Grup skor ve yorum:** El puanları oturum boyunca toplanır; özet satırında `el / toplam` görünür. Host **Oyunu Bitir** ile genel kazananı ilan eder. Reveal’da kısa yorumlar yükselen bulutla paylaşılır; el özetinde tek birincisi varsa kazanan bulutu çıkar.
 * **Dramatik Sonuç Akışı:** Kullanıcıya sonuç tek seferde gösterilmez. Önce *"Yapay Zeka Düşünüyor..."* animasyonu döner, ardından sırasıyla:
   1. *"AI bunu şuna benzetti: **Bacağı kırık örümcek**"*
   2. Puan sayacı animasyonla hedefine ulaşır (**24 / 100**)

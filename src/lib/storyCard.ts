@@ -192,14 +192,24 @@ export interface GroupRecapEntry {
   roast?: string
 }
 
+/** Dengeli satırlar: 1 | 1-1 | 2-1 | 2-2 | 3-2 | 3-3 | 4-3 … */
+function groupRecapRowSizes(count: number): number[] {
+  if (count <= 0) return [0]
+  if (count === 1) return [1]
+  const top = Math.ceil(count / 2)
+  const bottom = Math.floor(count / 2)
+  return bottom > 0 ? [top, bottom] : [top]
+}
+
 export async function buildGroupRecapPng(
   prompt: string,
   entries: GroupRecapEntry[],
 ): Promise<Blob> {
   await waitForFonts()
   const sorted = [...entries].sort((a, b) => b.score - a.score)
-  const cols = sorted.length <= 2 ? sorted.length : Math.min(3, sorted.length)
-  const rows = Math.ceil(sorted.length / cols)
+  const rowSizes = groupRecapRowSizes(sorted.length)
+  const cols = Math.max(...rowSizes, 1)
+  const rows = rowSizes.length
   const cell = 420
   const pad = 28
   const headerH = 220
@@ -231,32 +241,37 @@ export async function buildGroupRecapPng(
   ctx.font = '700 36px Fredoka, Nunito, sans-serif'
   ctx.fillText(prompt, width / 2, 150)
 
-  for (let i = 0; i < sorted.length; i += 1) {
-    const entry = sorted[i]!
-    const col = i % cols
-    const row = Math.floor(i / cols)
-    const x = pad + col * cell
+  let index = 0
+  for (let row = 0; row < rowSizes.length; row += 1) {
+    const rowCount = rowSizes[row]!
+    const rowOffsetX = pad + ((cols - rowCount) * cell) / 2
     const y = headerH + row * (cell + 90)
 
-    const img = new Image()
-    img.crossOrigin = 'anonymous'
-    await new Promise<void>((resolve, reject) => {
-      img.onload = () => resolve()
-      img.onerror = () => reject(new Error('img'))
-      img.src = entry.imageDataUrl
-    })
+    for (let col = 0; col < rowCount; col += 1) {
+      const entry = sorted[index]!
+      index += 1
+      const x = rowOffsetX + col * cell
 
-    ctx.fillStyle = '#FFFDF5'
-    ctx.fillRect(x, y, cell - 16, cell - 16)
-    ctx.strokeStyle = '#1C1208'
-    ctx.lineWidth = 5
-    ctx.strokeRect(x, y, cell - 16, cell - 16)
-    ctx.drawImage(img, x + 8, y + 8, cell - 32, cell - 32)
+      const img = new Image()
+      img.crossOrigin = 'anonymous'
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve()
+        img.onerror = () => reject(new Error('img'))
+        img.src = entry.imageDataUrl
+      })
 
-    ctx.fillStyle = '#1C1208'
-    ctx.font = '700 26px Fredoka, Nunito, sans-serif'
-    ctx.textAlign = 'left'
-    ctx.fillText(`${entry.nickname} · ${entry.score}`, x + 4, y + cell + 20)
+      ctx.fillStyle = '#FFFDF5'
+      ctx.fillRect(x, y, cell - 16, cell - 16)
+      ctx.strokeStyle = '#1C1208'
+      ctx.lineWidth = 5
+      ctx.strokeRect(x, y, cell - 16, cell - 16)
+      ctx.drawImage(img, x + 8, y + 8, cell - 32, cell - 32)
+
+      ctx.fillStyle = '#1C1208'
+      ctx.font = '700 26px Fredoka, Nunito, sans-serif'
+      ctx.textAlign = 'left'
+      ctx.fillText(`${entry.nickname} · ${entry.score}`, x + 4, y + cell + 20)
+    }
   }
 
   return new Promise((resolve, reject) => {

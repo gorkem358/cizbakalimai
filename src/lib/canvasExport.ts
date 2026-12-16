@@ -7,12 +7,71 @@ export type InkBounds = {
   maxY: number
 }
 
-function isInkPixel(r: number, g: number, b: number, a: number): boolean {
-  if (a < 10) return false
-  return r < 248 || g < 248 || b < 248
+type Rgb = { r: number; g: number; b: number }
+
+const BG_TOLERANCE = 32
+
+function nearColor(r: number, g: number, b: number, bg: Rgb, tol: number): boolean {
+  return Math.abs(r - bg.r) <= tol && Math.abs(g - bg.g) <= tol && Math.abs(b - bg.b) <= tol
 }
 
-/** Çizimin (beyaz olmayan piksellerin) sınır kutusu. Boşsa null. */
+function pixelRgb(data: Uint8ClampedArray, idx: number): Rgb {
+  const i = idx * 4
+  return { r: data[i]!, g: data[i + 1]!, b: data[i + 2]! }
+}
+
+/**
+ * Kenara değen tüm bölgeler zemin sayılır (beyaz + doldurulmuş renkli alan).
+ * Ortadaki kapalı dolu şekil kenara değmiyorsa içerik kalır.
+ */
+function markEdgeConnectedBackground(
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+  tol: number,
+): Uint8Array {
+  const mask = new Uint8Array(width * height)
+  const stack: number[] = []
+
+  const floodFrom = (sx: number, sy: number) => {
+    const startIdx = sy * width + sx
+    if (mask[startIdx]) return
+    const startI = startIdx * 4
+    if (data[startI + 3]! < 10) return
+    const target = pixelRgb(data, startIdx)
+
+    stack.push(sx, sy)
+    while (stack.length > 0) {
+      const y = stack.pop()!
+      const x = stack.pop()!
+      if (x < 0 || y < 0 || x >= width || y >= height) continue
+      const idx = y * width + x
+      if (mask[idx]) continue
+      const i = idx * 4
+      if (data[i + 3]! < 10) continue
+      if (!nearColor(data[i]!, data[i + 1]!, data[i + 2]!, target, tol)) continue
+
+      mask[idx] = 1
+      stack.push(x - 1, y)
+      stack.push(x + 1, y)
+      stack.push(x, y - 1)
+      stack.push(x, y + 1)
+    }
+  }
+
+  for (let x = 0; x < width; x += 1) {
+    floodFrom(x, 0)
+    floodFrom(x, height - 1)
+  }
+  for (let y = 0; y < height; y += 1) {
+    floodFrom(0, y)
+    floodFrom(width - 1, y)
+  }
+
+  return mask
+}
+
+/** Çizim içeriğinin sınır kutusu. Kenara bağlı zemin (beyaz/renkli) hariç. Boşsa null. */
 export function getInkBounds(canvas: HTMLCanvasElement): InkBounds | null {
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
   if (!ctx) return null
@@ -20,18 +79,22 @@ export function getInkBounds(canvas: HTMLCanvasElement): InkBounds | null {
   const { width, height } = canvas
   if (width === 0 || height === 0) return null
 
-  const step = width * height > 1_200_000 ? 2 : 1
   const { data } = ctx.getImageData(0, 0, width, height)
+  const bgMask = markEdgeConnectedBackground(data, width, height, BG_TOLERANCE)
 
   let minX = width
   let minY = height
   let maxX = -1
   let maxY = -1
+  let content = 0
 
-  for (let y = 0; y < height; y += step) {
-    for (let x = 0; x < width; x += step) {
-      const i = (y * width + x) * 4
-      if (!isInkPixel(data[i]!, data[i + 1]!, data[i + 2]!, data[i + 3]!)) continue
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const idx = y * width + x
+      if (bgMask[idx]) continue
+      const i = idx * 4
+      if (data[i + 3]! < 10) continue
+      content += 1
       if (x < minX) minX = x
       if (y < minY) minY = y
       if (x > maxX) maxX = x
@@ -39,21 +102,19 @@ export function getInkBounds(canvas: HTMLCanvasElement): InkBounds | null {
     }
   }
 
-  if (maxX < 0 || maxY < 0) return null
+  if (maxX < 0 || maxY < 0 || content < EMPTY_MIN_INK_PIXELS) return null
 
-  // step>1 iken kenarı biraz genişlet
-  const expand = step > 1 ? step : 0
-  return {
-    minX: Math.max(0, minX - expand),
-    minY: Math.max(0, minY - expand),
-    maxX: Math.min(width - 1, maxX + expand),
-    maxY: Math.min(height - 1, maxY + expand),
+  // Neredeyse tüm tuval içerikse (kenara değmeyen dev dolgu) kırpmayı abartma
+  if (content / (width * height) > 0.92) {
+    return { minX: 0, minY: 0, maxX: width - 1, maxY: height - 1 }
   }
+
+  return { minX, minY, maxX, maxY }
 }
 
 /**
  * Mürekkep kutusuna padding ekleyip kare kırpım alanı üretir.
- * Küçük çizimler büyütülerek export’a gider; fazla beyaz kırpılır.
+ * Küçük çizimler büyütülerek export’a gider; fazla zemin kırpılır.
  */
 export function paddedCropRect(
   bounds: InkBounds,
@@ -99,7 +160,7 @@ export function exportCanvasToJpegBase64(
   return exportCanvasPacket(source, size, quality).imageBase64
 }
 
-/** Tek mürekkep taraması + JPEG — teslim anında çift getImageData maliyetini önler. */
+/** Tek tarama + JPEG — kenara bağlı zemini (beyaz veya renkli doldurma) kırpar. */
 export function exportCanvasPacket(
   source: HTMLCanvasElement,
   size = EXPORT_SIZE,
@@ -117,7 +178,6 @@ export function exportCanvasPacket(
   ctx.fillRect(0, 0, size, size)
 
   const bounds = getInkBounds(source)
-  // bounds yoksa mürekkep yok; ikinci getImageData taramasına gerek yok
   const isEmpty = bounds === null
 
   if (bounds) {
@@ -137,27 +197,21 @@ export function countInkPixels(canvas: HTMLCanvasElement): { ink: number; total:
   const { width, height } = canvas
   if (width === 0 || height === 0) return { ink: 0, total: 0, ratio: 0 }
 
-  // DPR buffer büyük olabilir; örnekleyerek hızlandır
-  const step = width * height > 1_200_000 ? 2 : 1
   const { data } = ctx.getImageData(0, 0, width, height)
+  const bgMask = markEdgeConnectedBackground(data, width, height, BG_TOLERANCE)
   let ink = 0
-  let sampled = 0
 
-  for (let y = 0; y < height; y += step) {
-    for (let x = 0; x < width; x += step) {
-      const i = (y * width + x) * 4
-      sampled += 1
-      if (isInkPixel(data[i]!, data[i + 1]!, data[i + 2]!, data[i + 3]!)) {
-        ink += 1
-      }
-    }
+  for (let idx = 0; idx < width * height; idx += 1) {
+    if (bgMask[idx]) continue
+    if (data[idx * 4 + 3]! < 10) continue
+    ink += 1
   }
 
-  const scale = step * step
+  const total = width * height
   return {
-    ink: ink * scale,
-    total: width * height,
-    ratio: sampled === 0 ? 0 : ink / sampled,
+    ink,
+    total,
+    ratio: total === 0 ? 0 : ink / total,
   }
 }
 

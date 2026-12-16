@@ -81,6 +81,7 @@ export type GroupJudgeResult = EvaluateResponse & { id: string }
 export async function evaluateGroupDrawings(payload: {
   prompt: string
   entries: GroupJudgeEntry[]
+  durationSec?: number
 }): Promise<{ ok: true; results: GroupJudgeResult[] } | { ok: false; message: string }> {
   const controller = new AbortController()
   // Netlify evaluate-group ~26s; client abort biraz önce → tek tek fallback

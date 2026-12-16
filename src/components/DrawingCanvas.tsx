@@ -2,10 +2,13 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import {
   BRUSH_SIZES,
   COLORS,
+  COLOR_LABELS,
   DRAW_DURATION_MS,
   type BrushColor,
   type BrushSizeKey,
+  type DrawTool,
 } from '../lib/constants'
+import { floodFill, hexToRgba } from '../lib/floodFill'
 
 interface DrawingCanvasProps {
   locked?: boolean
@@ -32,10 +35,13 @@ export function DrawingCanvas({
   const shellRef = useRef<HTMLDivElement>(null)
   const drawingRef = useRef(false)
   const startedRef = useRef(false)
+  const dprRef = useRef(1)
   const colorRef = useRef<BrushColor>('black')
   const sizeRef = useRef<BrushSizeKey>('thin')
+  const toolRef = useRef<DrawTool>('brush')
   const [color, setColor] = useState<BrushColor>('black')
   const [size, setSize] = useState<BrushSizeKey>('thin')
+  const [tool, setTool] = useState<DrawTool>('brush')
   const [remainingMs, setRemainingMs] = useState(durationMs)
   const [timerRunning, setTimerRunning] = useState(autoStartTimer)
   const onTimeUpRef = useRef(onTimeUp)
@@ -55,6 +61,10 @@ export function DrawingCanvas({
   }, [size])
 
   useEffect(() => {
+    toolRef.current = tool
+  }, [tool])
+
+  useEffect(() => {
     const canvas = canvasRef.current
     const shell = shellRef.current
     if (!canvas || !shell) return
@@ -62,6 +72,7 @@ export function DrawingCanvas({
     const resize = () => {
       const rect = shell.getBoundingClientRect()
       const dpr = Math.min(window.devicePixelRatio || 1, 2)
+      dprRef.current = dpr
       const cssW = Math.max(Math.floor(rect.width), 280)
       const cssH = Math.max(Math.floor(rect.height), 280)
       const prev = canvas.toDataURL()
@@ -97,7 +108,6 @@ export function DrawingCanvas({
   useEffect(() => {
     if (!timerRunning || locked) return
 
-    // RAF arka planda donar; wall-clock ile süre bitişi garanti
     const endsAt = Date.now() + durationMs
     setRemainingMs(durationMs)
     let fired = false
@@ -145,6 +155,31 @@ export function DrawingCanvas({
     }
   }
 
+  const applyFloodFill = (cssX: number, cssY: number) => {
+    const canvas = canvasRef.current
+    const ctx = canvas?.getContext('2d', { willReadFrequently: true })
+    if (!canvas || !ctx) return
+
+    const dpr = dprRef.current
+    const bx = Math.floor(cssX * dpr)
+    const by = Math.floor(cssY * dpr)
+    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height)
+    const fillColor =
+      toolRef.current === 'eraser' || colorRef.current === 'white'
+        ? hexToRgba(COLORS.white)
+        : hexToRgba(COLORS[colorRef.current])
+
+    // getImageData transform'suz buffer; setTransform'u geçici sıfırla
+    ctx.setTransform(1, 0, 0, 1, 0, 0)
+    const changed = floodFill(imageData, bx, by, fillColor)
+    if (changed) {
+      ctx.putImageData(imageData, 0, 0)
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+    ctx.lineCap = 'round'
+    ctx.lineJoin = 'round'
+  }
+
   const onPointerDown = (e: ReactPointerEvent<HTMLCanvasElement>) => {
     if (locked) return
     const canvas = canvasRef.current
@@ -152,9 +187,15 @@ export function DrawingCanvas({
     if (!canvas || !ctx) return
 
     startTimerOnce()
+    const { x, y } = pointerPos(e)
+
+    if (toolRef.current === 'fill') {
+      applyFloodFill(x, y)
+      return
+    }
+
     drawingRef.current = true
     canvas.setPointerCapture(e.pointerId)
-    const { x, y } = pointerPos(e)
     ctx.beginPath()
     ctx.moveTo(x, y)
     paintDot(ctx, x, y)
@@ -163,7 +204,7 @@ export function DrawingCanvas({
   const paintDot = (ctx: CanvasRenderingContext2D, x: number, y: number) => {
     const brush = colorRef.current
     const radius = BRUSH_SIZES[sizeRef.current] / 2
-    if (brush === 'eraser') {
+    if (toolRef.current === 'eraser') {
       ctx.fillStyle = '#FFFFFF'
     } else {
       ctx.fillStyle = COLORS[brush]
@@ -174,7 +215,7 @@ export function DrawingCanvas({
   }
 
   const onPointerMove = (e: ReactPointerEvent<HTMLCanvasElement>) => {
-    if (!drawingRef.current || locked) return
+    if (!drawingRef.current || locked || toolRef.current === 'fill') return
     const canvas = canvasRef.current
     const ctx = canvas?.getContext('2d')
     if (!canvas || !ctx) return
@@ -182,7 +223,7 @@ export function DrawingCanvas({
     const { x, y } = pointerPos(e)
     const brush = colorRef.current
     ctx.lineWidth = BRUSH_SIZES[sizeRef.current]
-    if (brush === 'eraser') {
+    if (toolRef.current === 'eraser') {
       ctx.strokeStyle = '#FFFFFF'
     } else {
       ctx.strokeStyle = COLORS[brush]
@@ -208,6 +249,11 @@ export function DrawingCanvas({
     ctx.fillRect(0, 0, rect.width, rect.height)
   }
 
+  const selectColor = (key: BrushColor) => {
+    setColor(key)
+    if (tool === 'eraser') setTool('brush')
+  }
+
   const seconds = (remainingMs / 1000).toFixed(1)
   const urgent = remainingMs <= 3000 && timerRunning
 
@@ -229,7 +275,7 @@ export function DrawingCanvas({
 
         <canvas
           ref={canvasRef}
-          className="draw-canvas"
+          className={`draw-canvas ${tool === 'fill' ? 'draw-canvas--fill' : ''}`}
           aria-label="Çizim tuvali"
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
@@ -239,47 +285,63 @@ export function DrawingCanvas({
 
         <div className="toolbar toolbar--hud" role="toolbar" aria-label="Çizim araçları">
           <div className="toolbar__swatches" role="group" aria-label="Renkler">
-            {(Object.keys(COLORS) as Array<keyof typeof COLORS>).map((key) => (
+            {(Object.keys(COLORS) as BrushColor[]).map((key) => (
               <button
                 key={key}
                 type="button"
-                className={`swatch ${color === key ? 'is-active' : ''}`}
+                className={`swatch ${key === 'white' ? 'swatch--light' : ''} ${color === key && tool !== 'eraser' ? 'is-active' : ''}`}
                 style={{ background: COLORS[key] }}
-                aria-label={key}
-                aria-pressed={color === key}
+                aria-label={COLOR_LABELS[key]}
+                aria-pressed={color === key && tool !== 'eraser'}
                 disabled={locked}
-                onClick={() => setColor(key)}
+                onClick={() => selectColor(key)}
               />
             ))}
           </div>
           <button
             type="button"
-            className={`tool ${color === 'eraser' ? 'is-active' : ''}`}
+            className={`tool ${tool === 'fill' ? 'is-active' : ''}`}
             disabled={locked}
-            aria-pressed={color === 'eraser'}
-            onClick={() => setColor('eraser')}
+            aria-pressed={tool === 'fill'}
+            title="Kapalı alanı doldur"
+            onClick={() => setTool('fill')}
+          >
+            Doldur
+          </button>
+          <button
+            type="button"
+            className={`tool ${tool === 'eraser' ? 'is-active' : ''}`}
+            disabled={locked}
+            aria-pressed={tool === 'eraser'}
+            onClick={() => setTool('eraser')}
           >
             Silgi
           </button>
           <button
             type="button"
-            className={`tool tool--brush ${size === 'thin' ? 'is-active' : ''}`}
+            className={`tool tool--brush ${tool === 'brush' && size === 'thin' ? 'is-active' : ''}`}
             disabled={locked}
             aria-label="İnce fırça"
-            aria-pressed={size === 'thin'}
+            aria-pressed={tool === 'brush' && size === 'thin'}
             title="İnce"
-            onClick={() => setSize('thin')}
+            onClick={() => {
+              setTool('brush')
+              setSize('thin')
+            }}
           >
             <span className="brush-line brush-line--thin" aria-hidden="true" />
           </button>
           <button
             type="button"
-            className={`tool tool--brush ${size === 'thick' ? 'is-active' : ''}`}
+            className={`tool tool--brush ${tool === 'brush' && size === 'thick' ? 'is-active' : ''}`}
             disabled={locked}
             aria-label="Kalın fırça"
-            aria-pressed={size === 'thick'}
+            aria-pressed={tool === 'brush' && size === 'thick'}
             title="Kalın"
-            onClick={() => setSize('thick')}
+            onClick={() => {
+              setTool('brush')
+              setSize('thick')
+            }}
           >
             <span className="brush-line brush-line--thick" aria-hidden="true" />
           </button>

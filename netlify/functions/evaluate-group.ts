@@ -31,6 +31,7 @@ export const handler: Handler = async (event) => {
 
   let body: {
     prompt?: string
+    durationSec?: number
     entries?: Array<{ id?: string; nickname?: string; imageBase64?: string }>
   }
 
@@ -69,6 +70,7 @@ export const handler: Handler = async (event) => {
     judgements = await judgeGroupDrawings({
       prompt,
       entries,
+      durationSec: body.durationSec,
       timeoutMs: Math.min(22_000, 12_000 + entries.length * 1_500),
     })
   } catch (err) {

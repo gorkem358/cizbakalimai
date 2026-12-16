@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import type { RealtimeChannel } from '@supabase/supabase-js'
 import { DrawingCanvas } from './DrawingCanvas'
+import { FloatingCloud, FloatingCloudLayer, type CloudTone } from './FloatingCloud'
 import { JudgeWaiting } from './JudgeWaiting'
 import { ServerAway } from './ServerAway'
 import { TypewriterText } from './TypewriterText'
@@ -19,6 +20,7 @@ import {
   DRAW_DURATION_OPTIONS_MS,
   DUEL_CODE_LENGTH,
   MAX_ROOM_PLAYERS,
+  ROUND_WIN_LINES,
   SUBMIT_GRACE_MS,
   type DrawDurationMs,
 } from '../lib/constants'
@@ -36,7 +38,7 @@ import {
 } from '../lib/storyCard'
 import type { EvaluateResponse } from '../lib/types'
 
-type RoomStatus = 'lobby' | 'countdown' | 'drawing' | 'judging' | 'reveal' | 'done'
+type RoomStatus = 'lobby' | 'countdown' | 'drawing' | 'judging' | 'reveal' | 'done' | 'finished'
 
 type PlayerInfo = {
   playerId: string
@@ -50,6 +52,25 @@ type RoomBroadcast = {
   hostId: string
   durationMs: DrawDurationMs
   countdownAt?: number
+  totals?: ScoreTotals
+}
+
+type ScoreTotals = Record<string, { nickname: string; total: number }>
+
+type RoomComment = {
+  id: string
+  targetPlayerId: string
+  fromPlayerId: string
+  fromNickname: string
+  text: string
+}
+
+type CloudItem = {
+  id: string
+  text: string
+  subtitle?: string
+  tone: CloudTone
+  lifetimeMs?: number
 }
 
 function isDrawDurationMs(value: unknown): value is DrawDurationMs {
@@ -63,6 +84,42 @@ type Submission = {
   isEmpty?: boolean
   result?: EvaluateResponse
   error?: string
+}
+
+function pickRoundWinLine(): string {
+  return ROUND_WIN_LINES[Math.floor(Math.random() * ROUND_WIN_LINES.length)]!
+}
+
+function uniqueRoundWinner(rows: Submission[]): Submission | null {
+  const scored = rows.filter((s) => s.result && !s.error)
+  if (scored.length === 0) return null
+  const sorted = [...scored].sort((a, b) => (b.result?.score ?? -1) - (a.result?.score ?? -1))
+  const top = sorted[0]!
+  const topScore = top.result?.score ?? -1
+  if (sorted.filter((s) => (s.result?.score ?? -1) === topScore).length > 1) return null
+  return top
+}
+
+function mergeRoundIntoTotals(prev: ScoreTotals, rows: Submission[]): ScoreTotals {
+  const next: ScoreTotals = { ...prev }
+  for (const row of rows) {
+    const points = row.result?.score ?? 0
+    const existing = next[row.playerId]
+    next[row.playerId] = {
+      nickname: row.nickname,
+      total: (existing?.total ?? 0) + points,
+    }
+  }
+  return next
+}
+
+function overallWinner(totals: ScoreTotals): { playerId: string; nickname: string; total: number } | null {
+  const list = Object.entries(totals).map(([playerId, row]) => ({ playerId, ...row }))
+  if (list.length === 0) return null
+  list.sort((a, b) => b.total - a.total || a.nickname.localeCompare(b.nickname, 'tr'))
+  const top = list[0]!
+  if (list.filter((r) => r.total === top.total).length > 1) return null
+  return top
 }
 
 function randomCode(length = DUEL_CODE_LENGTH): string {
@@ -212,6 +269,14 @@ export function DuelRoom() {
   const [groupCardUrl, setGroupCardUrl] = useState<string | null>(null)
   const [groupCardBlob, setGroupCardBlob] = useState<Blob | null>(null)
   const groupCardBlobRef = useRef<Blob | null>(null)
+  const [totals, setTotals] = useState<ScoreTotals>({})
+  const totalsRef = useRef<ScoreTotals>({})
+  const totalsAppliedRoundRef = useRef(false)
+  const finishedAnnouncedRef = useRef(false)
+  const [clouds, setClouds] = useState<CloudItem[]>([])
+  const [commentOpen, setCommentOpen] = useState(false)
+  const [commentDraft, setCommentDraft] = useState('')
+  const [commentBusy, setCommentBusy] = useState(false)
 
   const shareUrl = useMemo(() => `${window.location.origin}/duel/${code}`, [code])
   const durationSec = durationMs / 1000
@@ -252,6 +317,31 @@ export function DuelRoom() {
   useEffect(() => {
     playersRef.current = players
   }, [players])
+  useEffect(() => {
+    totalsRef.current = totals
+  }, [totals])
+
+  const pushCloud = useCallback((item: Omit<CloudItem, 'id'> & { id?: string }) => {
+    const id = item.id ?? randomId()
+    setClouds((prev) => [...prev.slice(-4), { ...item, id }])
+  }, [])
+
+  const removeCloud = useCallback((id: string) => {
+    setClouds((prev) => prev.filter((c) => c.id !== id))
+  }, [])
+
+  const setAuthoritativeTotals = useCallback((next: ScoreTotals) => {
+    totalsAppliedRoundRef.current = true
+    totalsRef.current = next
+    setTotals(next)
+  }, [])
+
+  /** Sadece totals payload yoksa (eski istemci) — bir kez, üzerine yazmadan. */
+  const applyTotalsFromRowsFallback = useCallback((rows: Submission[]) => {
+    if (totalsAppliedRoundRef.current) return
+    const next = mergeRoundIntoTotals(totalsRef.current, rows)
+    setAuthoritativeTotals(next)
+  }, [setAuthoritativeTotals])
 
   const enterWithNickname = () => {
     const nick = nickname.trim()
@@ -324,6 +414,9 @@ export function DuelRoom() {
           durationRef.current = room.durationMs
         }
         setStatus(room.status)
+        if (room.totals !== undefined) {
+          setTotals(room.totals)
+        }
         if (room.status === 'lobby' || room.status === 'countdown') {
           setSubmissions([])
           setRevealIndex(0)
@@ -338,6 +431,25 @@ export function DuelRoom() {
           submittedRef.current = false
           groupJudgeStartedRef.current = false
           roundPlayerIdsRef.current = []
+          totalsAppliedRoundRef.current = false
+          finishedAnnouncedRef.current = false
+          setCommentOpen(false)
+          setCommentDraft('')
+        }
+        if (room.status === 'finished') {
+          setCommentOpen(false)
+          if (!isHost && !finishedAnnouncedRef.current) {
+            finishedAnnouncedRef.current = true
+            const w = overallWinner(room.totals ?? totalsRef.current)
+            if (w) {
+              pushCloud({
+                text: `${w.nickname} oyunu kazandı!`,
+                subtitle: `${w.total} puan`,
+                tone: 'game',
+                lifetimeMs: 5600,
+              })
+            }
+          }
         }
         if (room.status === 'countdown' && room.countdownAt) {
           setCountdown(Math.max(1, Math.ceil((room.countdownAt - Date.now()) / 1000)))
@@ -371,9 +483,10 @@ export function DuelRoom() {
       .on('broadcast', { event: 'judgements' }, ({ payload }) => {
         const data = payload as {
           results: Array<EvaluateResponse & { id: string; error?: string }>
+          totals?: ScoreTotals
         }
-        setSubmissions((prev) =>
-          prev.map((s) => {
+        setSubmissions((prev) => {
+          const next = prev.map((s) => {
             const row = data.results.find((r) => r.id === s.playerId)
             if (!row) return s
             if (row.error) {
@@ -390,20 +503,50 @@ export function DuelRoom() {
                 evaluation_token: row.evaluation_token,
               },
             }
-          }),
-        )
+          })
+          // totals payload yoksa tek seferlik fallback; varsa aşağıdaki authoritative set kullanılır
+          if (!data.totals) {
+            applyTotalsFromRowsFallback(next)
+          }
+          return next
+        })
+        // Host’un hesapladığı toplam tek kaynak — üzerine tekrar merge etme (çift sayım bug’ı)
+        if (data.totals) {
+          setAuthoritativeTotals(data.totals)
+        }
         setJudgeToast(null)
         setStatus('reveal')
         setRevealIndex(0)
       })
+      .on('broadcast', { event: 'comment' }, ({ payload }) => {
+        const comment = payload as RoomComment
+        if (comment.fromPlayerId === playerId) return
+        const text = comment.text?.trim().slice(0, 80)
+        if (!text || !comment.fromNickname) return
+        pushCloud({
+          text,
+          subtitle: comment.fromNickname,
+          tone: 'comment',
+          lifetimeMs: 4500,
+        })
+      })
       .on('broadcast', { event: 'reveal' }, ({ payload }) => {
-        const data = payload as { index: number; done?: boolean }
+        const data = payload as { index: number; done?: boolean; roundWinner?: { nickname: string; line: string } }
         if (data.done) {
           setStatus('done')
+          if (!isHost && data.roundWinner?.nickname) {
+            pushCloud({
+              text: `${data.roundWinner.nickname} ${data.roundWinner.line}`,
+              tone: 'win',
+              lifetimeMs: 4800,
+            })
+          }
           return
         }
         setRevealIndex(Math.max(0, data.index))
         setStatus('reveal')
+        setCommentOpen(false)
+        setCommentDraft('')
       })
       .on('presence', { event: 'sync' }, () => {
         syncPlayersFromPresence(channel)
@@ -428,7 +571,18 @@ export function DuelRoom() {
       channelRef.current = null
       void supabase.removeChannel(channel)
     }
-  }, [code, playerId, nickname, isHost, nickGate, syncPlayersFromPresence, trackRoomPrompt])
+  }, [
+    code,
+    playerId,
+    nickname,
+    isHost,
+    nickGate,
+    syncPlayersFromPresence,
+    trackRoomPrompt,
+    applyTotalsFromRowsFallback,
+    setAuthoritativeTotals,
+    pushCloud,
+  ])
 
   useEffect(() => {
     if (status !== 'countdown' || countdown === null) return
@@ -541,35 +695,37 @@ export function DuelRoom() {
             imageBase64: s.imageBase64,
           })),
           (msg) => setJudgeToast(msg),
+          Math.round(durationRef.current / 1000),
         )
         for (const row of judged) {
           merged.push(row)
         }
       }
 
-      setSubmissions((prev) =>
-        prev.map((s) => {
-          const row = merged.find((r) => r.id === s.playerId)
-          if (!row) return s
-          if (row.error) return { ...s, error: row.error, result: undefined }
-          return {
-            ...s,
-            error: undefined,
-            result: {
-              score: row.score,
-              ai_guess: row.ai_guess,
-              roast: row.roast,
-              is_safe: row.is_safe,
-              evaluation_token: row.evaluation_token,
-            },
-          }
-        }),
-      )
+      const nextSubs = snapshot.map((s) => {
+        const row = merged.find((r) => r.id === s.playerId)
+        if (!row) return s
+        if (row.error) return { ...s, error: row.error, result: undefined }
+        return {
+          ...s,
+          error: undefined,
+          result: {
+            score: row.score,
+            ai_guess: row.ai_guess,
+            roast: row.roast,
+            is_safe: row.is_safe,
+            evaluation_token: row.evaluation_token,
+          },
+        }
+      })
+      setSubmissions(nextSubs)
+      const nextTotals = mergeRoundIntoTotals(totalsRef.current, nextSubs)
+      setAuthoritativeTotals(nextTotals)
 
       await channelRef.current?.send({
         type: 'broadcast',
         event: 'judgements',
-        payload: { results: merged },
+        payload: { results: merged, totals: nextTotals },
       })
 
       setJudgeToast(null)
@@ -581,17 +737,29 @@ export function DuelRoom() {
         payload: { index: 0 },
       })
     })()
-  }, [isHost, status, submissions.length, playerId])
+  }, [isHost, status, submissions.length, playerId, setAuthoritativeTotals])
 
   const broadcastReveal = useCallback((index: number, done = false) => {
     setRevealIndex(index)
-    if (done) setStatus('done')
+    let roundWinner: { nickname: string; line: string } | undefined
+    if (done) {
+      setStatus('done')
+      const winner = uniqueRoundWinner(submissionsRef.current)
+      if (winner) {
+        roundWinner = { nickname: winner.nickname, line: pickRoundWinLine() }
+        pushCloud({
+          text: `${roundWinner.nickname} ${roundWinner.line}`,
+          tone: 'win',
+          lifetimeMs: 4800,
+        })
+      }
+    }
     void channelRef.current?.send({
       type: 'broadcast',
       event: 'reveal',
-      payload: { index, done },
+      payload: { index, done, roundWinner },
     })
-  }, [])
+  }, [pushCloud])
 
   const goReveal = (next: number) => {
     if (!isHost) return
@@ -642,6 +810,9 @@ export function DuelRoom() {
     setLocked(false)
     submittedRef.current = false
     groupJudgeStartedRef.current = false
+    totalsAppliedRoundRef.current = false
+    setCommentOpen(false)
+    setCommentDraft('')
     roundPlayerIdsRef.current = playersRef.current.map((p) => p.playerId)
     const nextPrompt = pickFreshPrompt()
     const countdownAt = Date.now() + 3000
@@ -724,6 +895,83 @@ export function DuelRoom() {
   const playAgain = () => {
     if (!isHost) return
     startRoom()
+  }
+
+  const endGame = () => {
+    if (!isHost || !channelRef.current) return
+    const winner = overallWinner(totalsRef.current)
+    if (winner) {
+      pushCloud({
+        text: `${winner.nickname} oyunu kazandı!`,
+        subtitle: `${winner.total} puan`,
+        tone: 'game',
+        lifetimeMs: 5600,
+      })
+    }
+    setStatus('finished')
+    void channelRef.current.send({
+      type: 'broadcast',
+      event: 'room',
+      payload: {
+        status: 'finished',
+        prompt: promptRef.current,
+        hostId: playerId,
+        durationMs: durationRef.current,
+        totals: totalsRef.current,
+      } satisfies RoomBroadcast,
+    })
+  }
+
+  const resetToLobby = () => {
+    if (!isHost || !channelRef.current) return
+    setTotals({})
+    totalsRef.current = {}
+    totalsAppliedRoundRef.current = false
+    setSubmissions([])
+    setStatus('lobby')
+    void channelRef.current.send({
+      type: 'broadcast',
+      event: 'room',
+      payload: {
+        status: 'lobby',
+        prompt: '',
+        hostId: playerId,
+        durationMs: durationRef.current,
+        totals: {},
+      } satisfies RoomBroadcast,
+    })
+  }
+
+  const sendComment = async () => {
+    const text = commentDraft.trim().slice(0, 80)
+    const target = orderedSubmissions[revealIndex]
+    if (!text || !target || commentBusy) return
+    setCommentBusy(true)
+    const payload: RoomComment = {
+      id: randomId(),
+      targetPlayerId: target.playerId,
+      fromPlayerId: playerId,
+      fromNickname: nickname,
+      text,
+    }
+    pushCloud({
+      text,
+      subtitle: nickname,
+      tone: 'comment',
+      lifetimeMs: 4500,
+    })
+    try {
+      await channelRef.current?.send({
+        type: 'broadcast',
+        event: 'comment',
+        payload,
+      })
+    } catch {
+      // local cloud already shown
+    }
+    setCommentDraft('')
+    setCommentOpen(false)
+    setCommentBusy(false)
   }
 
   useEffect(() => {
@@ -1031,6 +1279,11 @@ export function DuelRoom() {
               />
             </>
           )}
+          <div className="reveal-comment-row">
+            <button type="button" className="btn btn--ghost" onClick={() => setCommentOpen(true)}>
+              Yorum yap
+            </button>
+          </div>
           {isHost && revealIndex >= orderedSubmissions.length - 1 && (
             <div className="reveal-end-actions">
               <button type="button" className="btn btn--primary" onClick={() => broadcastReveal(revealIndex, true)}>
@@ -1050,12 +1303,17 @@ export function DuelRoom() {
           <ol>
             {[...submissions]
               .sort((a, b) => (b.result?.score ?? -1) - (a.result?.score ?? -1))
-              .map((s) => (
-                <li key={s.playerId}>
-                  <strong>{s.nickname}</strong>
-                  {s.error ? ' — jüri yok' : ` — ${s.result?.score ?? 0}/100`}
-                </li>
-              ))}
+              .map((s) => {
+                const round = s.result?.score ?? 0
+                const total = totals[s.playerId]?.total ?? round
+                return (
+                  <li key={s.playerId}>
+                    <strong>{s.nickname}</strong>
+                    {s.error ? ' — jüri yok' : ` — ${round} / ${total}`}
+                    <span className="score-split muted"> el / toplam</span>
+                  </li>
+                )
+              })}
           </ol>
 
           {groupCardUrl && (
@@ -1093,20 +1351,110 @@ export function DuelRoom() {
 
           <div className="done-actions">
             {isHost ? (
-              <button type="button" className="btn btn--primary btn--xl" onClick={playAgain}>
-                Tekrar Oyna · {durationSec} sn
-              </button>
+              <>
+                <button type="button" className="btn btn--primary btn--xl" onClick={playAgain}>
+                  Tekrar Oyna · {durationSec} sn
+                </button>
+                <button type="button" className="btn btn--accent btn--xl" onClick={endGame}>
+                  Oyunu Bitir
+                </button>
+              </>
             ) : (
               <p className="thinking">
-                Oyun Sahibi “Tekrar Oyna” deyince yeni tur başlar ({durationSec} sn)…
+                Oyun Sahibi “Tekrar Oyna” veya “Oyunu Bitir” deyince devam…
               </p>
             )}
-            <button type="button" className="btn btn--accent" onClick={() => navigate('/')}>
+            <button type="button" className="btn btn--ghost" onClick={() => navigate('/')}>
               Ana sayfa
             </button>
           </div>
         </div>
       )}
+
+      {status === 'finished' && (
+        <div className="final-board final-board--finished">
+          <h3>Oyun bitti</h3>
+          {(() => {
+            const champ = overallWinner(totals)
+            return champ ? (
+              <p className="game-winner-line">
+                <strong>{champ.nickname}</strong> oyunu kazandı!
+              </p>
+            ) : (
+              <p className="game-winner-line">Berabere — fırçalar eşit yandı.</p>
+            )
+          })()}
+          <ol>
+            {Object.entries(totals)
+              .map(([id, row]) => ({ id, ...row }))
+              .sort((a, b) => b.total - a.total || a.nickname.localeCompare(b.nickname, 'tr'))
+              .map((row) => (
+                <li key={row.id}>
+                  <strong>{row.nickname}</strong> — {row.total} puan
+                </li>
+              ))}
+          </ol>
+          <div className="done-actions">
+            {isHost ? (
+              <button type="button" className="btn btn--primary btn--xl" onClick={resetToLobby}>
+                Lobiye dön
+              </button>
+            ) : (
+              <p className="muted">Oyun Sahibi lobiye alınca yeni maç kurulur…</p>
+            )}
+            <button type="button" className="btn btn--ghost" onClick={() => navigate('/')}>
+              Ana sayfa
+            </button>
+          </div>
+        </div>
+      )}
+
+      {commentOpen && (
+        <div className="comment-modal" role="dialog" aria-modal="true" aria-label="Yorum yaz">
+          <div className="comment-modal__card">
+            <h3>Yorum yaz</h3>
+            <p className="muted">
+              {orderedSubmissions[revealIndex]?.nickname ?? 'Oyuncu'} çizimine kısa bir not
+            </p>
+            <textarea
+              value={commentDraft}
+              onChange={(e) => setCommentDraft(e.target.value.slice(0, 80))}
+              maxLength={80}
+              rows={3}
+              placeholder="Bu ne böyle ama aşk olsun…"
+              autoFocus
+            />
+            <p className="muted comment-modal__count">{commentDraft.length}/80</p>
+            <div className="comment-modal__actions">
+              <button type="button" className="btn btn--ghost" onClick={() => setCommentOpen(false)}>
+                Vazgeç
+              </button>
+              <button
+                type="button"
+                className="btn btn--primary"
+                disabled={commentBusy || commentDraft.trim().length < 1}
+                onClick={() => void sendComment()}
+              >
+                Gönder
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <FloatingCloudLayer>
+        {clouds.map((c) => (
+          <FloatingCloud
+            key={c.id}
+            id={c.id}
+            text={c.text}
+            subtitle={c.subtitle}
+            tone={c.tone}
+            lifetimeMs={c.lifetimeMs}
+            onDone={removeCloud}
+          />
+        ))}
+      </FloatingCloudLayer>
     </section>
   )
 }

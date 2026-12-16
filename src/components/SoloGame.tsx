@@ -71,6 +71,7 @@ export function SoloGame() {
           imageBase64,
           prompt: picked.text,
           mode: 'solo',
+          durationSec: 10,
         },
         (msg) => setToast(msg),
       )

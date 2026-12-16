@@ -5,6 +5,8 @@ export interface EvaluateRequest {
   prompt: string
   mode: GameMode
   opponentImageBase64?: string
+  /** Çizim süresi (sn) — jüri puanı buna göre ayarlar */
+  durationSec?: number
 }
 
 export interface EvaluateResponse {

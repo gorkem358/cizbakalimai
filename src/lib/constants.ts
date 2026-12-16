@@ -20,6 +20,9 @@ export const MAX_ROOM_PLAYERS = 10
 
 export const COLORS = {
   black: '#1A1A1A',
+  gray: '#8A8A8A',
+  white: '#FFFFFF',
+  brown: '#8B5A2B',
   red: '#E63946',
   blue: '#2D6CDF',
   yellow: '#F5C518',
@@ -29,7 +32,30 @@ export const COLORS = {
   pink: '#FF5FA2',
 } as const
 
-export type BrushColor = keyof typeof COLORS | 'eraser'
+export type BrushColor = keyof typeof COLORS
+export type DrawTool = 'brush' | 'fill' | 'eraser'
+
+export const ROUND_WIN_LINES = [
+  'Kazandı!!',
+  'Sapladııı!',
+  'Döktürdüüü!',
+  'Fırçayı yaktı!',
+  'Bu eli ezdi!',
+] as const
+
+export const COLOR_LABELS: Record<BrushColor, string> = {
+  black: 'Siyah',
+  gray: 'Gri',
+  white: 'Beyaz',
+  brown: 'Kahverengi',
+  red: 'Kırmızı',
+  blue: 'Mavi',
+  yellow: 'Sarı',
+  green: 'Yeşil',
+  orange: 'Turuncu',
+  purple: 'Mor',
+  pink: 'Pembe',
+}
 
 export const BRUSH_SIZES = {
   thin: 3,

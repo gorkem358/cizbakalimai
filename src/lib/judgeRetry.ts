@@ -52,6 +52,7 @@ async function evaluateEntriesOneByOne(
   prompt: string,
   entries: GroupJudgeEntry[],
   onStatus?: (message: string) => void,
+  durationSec = 10,
 ): Promise<GroupJudgeResult[]> {
   const total = entries.length
   let done = 0
@@ -63,6 +64,7 @@ async function evaluateEntriesOneByOne(
           prompt,
           imageBase64: entry.imageBase64,
           mode: 'duel',
+          durationSec,
         },
         (msg) => onStatus?.(`${msg} (${entry.nickname})`),
       )
@@ -94,12 +96,13 @@ export async function evaluateGroupWithFallback(
   prompt: string,
   entries: GroupJudgeEntry[],
   onStatus?: (message: string) => void,
+  durationSec = 10,
 ): Promise<GroupJudgeResult[]> {
   if (entries.length === 0) return []
 
   if (entries.length === 1) {
     onStatus?.('Jüri çizimi inceliyor…')
-    return evaluateEntriesOneByOne(prompt, entries, onStatus)
+    return evaluateEntriesOneByOne(prompt, entries, onStatus, durationSec)
   }
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -110,10 +113,10 @@ export async function evaluateGroupWithFallback(
       onStatus?.(`Jüri ${entries.length} çizimi birlikte puanlıyor…`)
     }
 
-    const batch = await evaluateGroupDrawings({ prompt, entries })
+    const batch = await evaluateGroupDrawings({ prompt, entries, durationSec })
     if (batch.ok) return batch.results
   }
 
   onStatus?.('Toplu jüri yetişmedi, çizimleri tek tek bakıyorum…')
-  return evaluateEntriesOneByOne(prompt, entries, onStatus)
+  return evaluateEntriesOneByOne(prompt, entries, onStatus, durationSec)
 }

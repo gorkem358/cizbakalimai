@@ -10,6 +10,37 @@ Format: Keep a Changelog benzeri; semantik sürümler uygulama kodu başladığ�
 
 ### Talepler
 
+#### 2026-12-16 — Grup paylaşım kartı: dengeli grid (2-2, 3-2…)
+
+* 4 kişide 3-1 yerine 2-2; genel kural `ceil(n/2)` / `floor(n/2)`, kısa satır ortalanır.
+* **Durum:** Yapıldı
+
+#### 2026-12-16 — Fix: grup toplam puan çift sayımı
+
+* Jüri sonrası totals hem merge hem payload ile iki kez ekleniyordu (örn. 70 → 140). Artık host toplamı tek kaynak.
+* **Durum:** Yapıldı
+
+#### 2026-12-16 — Export: kenara bağlı zemin flood-fill kırpma
+
+* Renkli arka planda kalan beyaz kenar/benekler çizim sanılıp kutuyu şişiriyordu.
+* Artık kenardan flood-fill: beyaz + kenara değen renkli dolgu zemin; sadece içteki çizim kırpılır.
+* **Durum:** Yapıldı
+
+#### 2026-12-16 — Jüri prompt: barem + hızlı çizim süresi + tek skor
+
+* Geliştirilmiş jüri prompt’u (rubrik, ai_guess körleme, görsel sıra kilidi, markdown yasağı).
+* `durationSec` ile süreye göre adil puan; `score` tek tam sayı (aralık değil).
+* Denge: hak edene 100; kötüyü 30–40’a şişirme; ne cimri ne bonkör.
+* **Durum:** Yapıldı
+
+#### 2026-12-16 — Renkler, doldur, yorum bulutu, toplam puan, adil jüri
+
+* Kahverengi / beyaz / gri (+siyah) swatch; Paint tarzı **Doldur** (flood-fill).
+* Reveal: Yorum yap → popup → yükselen bulut (kullanıcı adı altta); ekranı kaplamaz.
+* El puanları birikir (`el / toplam`); Oyunu Bitir → genel kazanan; el özetinde tek birincisi varsa Kazandı/Sapladı/Döktürdü bulutu.
+* Grup jüri prompt’u karşılaştırmalı hakkaniyet kurallarıyla güçlendirildi.
+* **Durum:** Yapıldı
+
 #### 2026-12-16 — Grup çizim süreleri: 10–15–20–30–60 sn
 
 * Ön tanımlı süre seçenekleri 10 / 15 / 20 / 30 / 60 saniye.
